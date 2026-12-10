@@ -16,14 +16,20 @@ EXIT_EPISODE_ERRORS = 4
 EXIT_INTERRUPTED = 130
 
 
-def _write_atomically(path, text):
+def _write_atomically(path, text, overwrite=False):
     """Write text to path via a temporary file in the same directory, then rename."""
     path = pathlib.Path(path)
     fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
-        os.replace(tmp, path)
+        if overwrite:
+            os.replace(tmp, path)
+        else:
+            # Publish without replacing a file another run created after our
+            # preflight check. The temporary file is on the same filesystem.
+            os.link(tmp, path)
+            os.unlink(tmp)
     except BaseException:
         if os.path.exists(tmp):
             os.unlink(tmp)
@@ -134,8 +140,8 @@ def benchmark(config_name, output, report, overwrite, scenarios, policies, env_s
                             progress=_progress(quiet), command=" ".join(["airlift-benchmark", *sys.argv[1:]]))
 
     try:
-        _write_atomically(output, json.dumps(results, indent=2, sort_keys=True, allow_nan=False) + "\n")
-        _write_atomically(report, render_markdown(results))
+        _write_atomically(output, json.dumps(results, indent=2, sort_keys=True, allow_nan=False) + "\n", overwrite)
+        _write_atomically(report, render_markdown(results), overwrite)
     except (OSError, ValueError) as exc:
         raise click.ClickException(f"could not write results: {exc}")
 

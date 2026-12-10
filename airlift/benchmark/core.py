@@ -117,10 +117,11 @@ def plan_episodes(config, scenarios=None, policies=None, env_seeds=None):
     return plan
 
 
-def reproduce_command(config_source, item):
+def reproduce_command(config_source, item, heldout=False):
     source = config_source[len("bundled:"):] if config_source.startswith("bundled:") else config_source
     return ("airlift-benchmark --config {} --scenario {} --policy {} --env-seed {} --output rerun.json"
-            .format(_quote(source), item["scenario"]["name"], item["policy"], item["env_seed"]))
+            .format(_quote(source), item["scenario"]["name"], item["policy"], item["env_seed"])) + (
+                " --allow-heldout" if heldout else "")
 
 
 def _quote(text):
@@ -212,7 +213,7 @@ def run_benchmark(config, config_source="<memory>", scenarios=None, policies=Non
                 if record["status"] == INTERRUPTED:
                     interrupted = True
             record = {"scenario": item["scenario"]["name"], **record,
-                      "reproduce": reproduce_command(config_source, item)}
+                      "reproduce": reproduce_command(config_source, item, config["seed_set"] == "heldout")}
             episodes.append(record)
             if progress is not None and record["status"] != NOT_RUN:
                 progress(index + 1, len(plan), record)

@@ -174,7 +174,7 @@ observation fields, action semantics and scoring in detail.
   reproduced on Python 3.10–3.13, NumPy 1.23–2.5, Windows and Linux. If a future
   dependency release changes random-number generation, this test fails, which tells
   you that new results are not comparable with old ones.
-* One scoring fix changes results deliberately: cargo that has missed its hard
+* Starting with `1.1.0.dev1`, one scoring fix changes results deliberately: cargo that has missed its hard
   deadline now stays missed when it is later unloaded at its destination. Previously
   it turned into a late delivery after its miss penalty had been charged, and a
   delivery completing one step after the hard deadline counted as delivered. Plane

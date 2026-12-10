@@ -339,3 +339,33 @@ def test_interrupted_runs_keep_partial_results(tmp_path, monkeypatch):
 def test_other_versions_are_reported_as_unsupported_before_field_errors():
     with pytest.raises(ConfigError, match="unsupported version 2"):
         parse_config('{"format": "airlift-benchmark-config", "version": 2, "something": "new"}')
+
+
+def test_output_created_during_run_is_preserved(tmp_path, monkeypatch):
+    from importlib import import_module
+    cli = import_module("airlift.benchmark.cli")
+    original = cli.run_benchmark
+    output = tmp_path / "race.json"
+
+    def competing_run(*args, **kwargs):
+        results = original(*args, **kwargs)
+        output.write_text("other experiment", encoding="utf-8")
+        return results
+
+    monkeypatch.setattr(cli, "run_benchmark", competing_run)
+    result = CliRunner().invoke(benchmark, ["--config", _write_config(tmp_path),
+                                            "--policy", "deadline-aware", "--output", str(output)])
+    assert result.exit_code == 1
+    assert output.read_text(encoding="utf-8") == "other experiment"
+    assert not list(tmp_path.glob(".race.json.*.tmp"))
+
+
+def test_heldout_rerun_command_can_pass_the_gate():
+    from airlift.benchmark.core import plan_episodes, reproduce_command
+    import shlex
+    config, _, source = load_config("heldout")
+    command = reproduce_command(source, plan_episodes(config)[0], heldout=True)
+    # Validate only: held-out episodes remain unrun.
+    result = CliRunner().invoke(benchmark, shlex.split(command)[1:] + ["--dry-run"])
+    assert result.exit_code == 0, result.output
+    assert "valid (1 episodes)" in result.output
