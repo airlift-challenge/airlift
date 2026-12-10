@@ -47,7 +47,7 @@ def test_undefined_normalisation_is_rejected_before_anything_runs(tmp_path, base
 
 def test_valid_reference_scores_normalise_as_before(tmp_path):
     folder = tmp_path / "scenarios"
-    write_scenarios(folder, [(10.0, 40.0), (-5.0, 7.5)])  # random better than baseline is still defined
+    write_scenarios(folder, [(10.0, 40.0), (7.5, -5.0)])  # random better than baseline is still defined
     output = tmp_path / "out"
     output.mkdir()
     service = LocalEvaluationService(test_env_folder=str(folder), output_dir=str(output) + "/")
@@ -65,7 +65,7 @@ def test_valid_reference_scores_normalise_as_before(tmp_path):
         scores.append(service._env.metrics.score)
 
     assert status == Status.FINISHED_ALL_SCENARIOS
-    expected = [(40.0 - scores[0]) / (40.0 - 10.0), (7.5 - scores[1]) / (7.5 - -5.0)]
+    expected = [(40.0 - scores[0]) / (40.0 - 10.0), (-5.0 - scores[1]) / (-5.0 - 7.5)]
     assert service.simulation_scores_normalized == pytest.approx(expected)
     assert all(math.isfinite(x) for x in service.simulation_scores_normalized)
     assert (output / "scores.txt").exists()
