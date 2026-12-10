@@ -91,7 +91,7 @@ class AirliftWorldGenerator(WorldGenerator):
         for u in self.routemap_updater:
             u.seed(generate_seed(self._np_random))
         self._map = None
-        self.airports = None
+        self._airports = None
 
     def generate(self) -> Tuple[RouteMap, List[EnvAgent], Set[Cargo]]:
         """
@@ -102,11 +102,19 @@ class AirliftWorldGenerator(WorldGenerator):
         :return: `(routemap, airplanes, cargo)` : Returns a Tuple that contains the Routemap, the list of agents and the set of cargo generated.
 
         """
-        # Re-generate map as necessary
-        if not self.static_airports or self.airports is None:
+        # Re-generate map as necessary.
+        # static_airports used to have no effect: the check read self.airports, which was always None.
+        # The kept airports are a template; each episode gets fresh copies so that no cargo or queue
+        # state carries over. seed() discards the template.
+        if not self.static_airports or self._airports is None:
             self._airports, self._map, self._drop_off_area, self._pick_up_area = self.airport_generator.generate()
+            airports = self._airports
+            if self.static_airports:
+                airports = [a.fresh_copy() for a in self._airports]
+        else:
+            airports = [a.fresh_copy() for a in self._airports]
 
-        route_map = RouteMap(self._map, self._airports, self.plane_types, self._drop_off_area, self._pick_up_area)
+        route_map = RouteMap(self._map, airports, self.plane_types, self._drop_off_area, self._pick_up_area)
 
         self.route_generator.generate(route_map)
 

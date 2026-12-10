@@ -109,7 +109,10 @@ class RouteMap:
 
         for plane in self.plane_types:
             for airport in self.airports:
-                self.graph[plane].add_node(airport.id, pos=airport.position, airport=airport, working_capacity=airport.allowed_capacity)
+                # processing_time is per airport (scenario_info only reports the generator's setting).
+                self.graph[plane].add_node(airport.id, pos=airport.position, airport=airport,
+                                           working_capacity=airport.allowed_capacity,
+                                           processing_time=airport.processing_time)
 
         self._multigraph = None
 
@@ -139,10 +142,13 @@ class RouteMap:
         handler = MalfunctionHandler(malfunction_generator)
         self._malfunction_handlers.append(handler)
 
+        # expected_mal_steps used to be set on the reverse edge only, so half the edges in the
+        # observation lacked an attribute that the state space declares.
         self.graph[plane].add_edge(start.id, end.id, cost=cost,
                                    plane_type=plane.id,
                                    time=time,
-                                   mal=handler)
+                                   mal=handler,
+                                   expected_mal_steps=malfunction_generator.expected_mal_steps)
         if bidirectional:
             self.graph[plane].add_edge(end.id, start.id, cost=cost,
                                        plane_type=plane.id,

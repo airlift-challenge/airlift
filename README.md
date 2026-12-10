@@ -180,6 +180,20 @@ observation fields, action semantics and scoring in detail.
   delivery completing one step after the hard deadline counted as delivered. Plane
   movements are unaffected; missed counts and scores can be higher than before. In
   the golden episodes this changed one RandomAgent result (see the test).
+* `1.1.0.dev2` (environment audit) changes two kinds of results deliberately:
+  * **Per-step rewards**: the late penalty is no longer charged after a cargo item has
+    been delivered. It used to continue every step until the episode ended, even for
+    items delivered on time. Scores, cargo outcomes and plane movements are unchanged;
+    reward totals from earlier versions are not comparable.
+  * **Episode length**: a dynamic-cargo episode now ends (`completed`) once all cargo is
+    resolved after the generator's 90% cut-off, instead of idling until `max_cycles`
+    and being reported as `truncated`.
+
+  Observations are now new objects every step (the route-map graphs remain a live,
+  read-only view), malformed actions raise `InvalidActionError` before anything changes,
+  and `globalstate["time_step"]` gives the current step. Details, the full action and
+  observation contract, and the remaining limitations:
+  [docs/ENVIRONMENT-AUDIT.md](docs/ENVIRONMENT-AUDIT.md).
 * `AirliftEnv.save`/`load` and the evaluator's scenario files use pickle. Only
   load files you trust, and expect them to load only with compatible versions of
   airlift and its dependencies.
@@ -201,9 +215,11 @@ package, run `python -m pytest --pyargs airlift.tests`. In that form, set
 `AIRLIFT_RUN_DISPLAY=1` or `AIRLIFT_RUN_REDIS=1` instead of passing the flags.
 
 Two tests are marked as expected failures: the route-map graph space cannot be
-flattened into a vector (`gym.spaces.flatten`), which upstream never implemented.
-[docs/VALIDATION.md](docs/VALIDATION.md) records the exact commands, platforms and
-results behind the claims in this README.
+flattened into a vector (`gym.spaces.flatten`). This is deliberate until a graph
+encoding is designed; see [docs/ENVIRONMENT-AUDIT.md](docs/ENVIRONMENT-AUDIT.md).
+[docs/VALIDATION.md](docs/VALIDATION.md) and
+[docs/ENVIRONMENT-AUDIT-VALIDATION.md](docs/ENVIRONMENT-AUDIT-VALIDATION.md) record the
+exact commands, platforms and results behind the claims in this README.
 
 ## Remote evaluation
 

@@ -9,8 +9,8 @@ from gym import logger
 logger.set_level(logger.WARN)
 
 # The route map is exposed as an airlift.envs.spaces.DiGraph, whose flatdim/flatten
-# are deliberately unimplemented upstream (they raise NotImplementedError), so the
-# whole observation cannot be flattened yet. strict=True makes this test fail loudly
+# deliberately raise NotImplementedError until a graph encoding is designed (see
+# docs/ENVIRONMENT-AUDIT.md), so the whole observation cannot be flattened yet. strict=True makes this test fail loudly
 # once flattening is implemented, so the marker cannot silently go stale.
 @pytest.mark.xfail(raises=NotImplementedError, strict=True,
                    reason="DiGraph space flattening is not implemented")
@@ -34,8 +34,8 @@ def test_global_state_flatten(render):
 
 
 # The route map is exposed as an airlift.envs.spaces.DiGraph, whose flatdim/flatten
-# are deliberately unimplemented upstream (they raise NotImplementedError), so the
-# whole observation cannot be flattened yet. strict=True makes this test fail loudly
+# deliberately raise NotImplementedError until a graph encoding is designed (see
+# docs/ENVIRONMENT-AUDIT.md), so the whole observation cannot be flattened yet. strict=True makes this test fail loudly
 # once flattening is implemented, so the marker cannot silently go stale.
 @pytest.mark.xfail(raises=NotImplementedError, strict=True,
                    reason="DiGraph space flattening is not implemented")

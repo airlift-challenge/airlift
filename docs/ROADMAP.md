@@ -143,16 +143,24 @@ Still open from Milestone 2:
 * The scenario suite discriminates weakly: only `tight-deadlines` separates
   ShortestPath and DeadlineAware on deadline outcomes. Harder or larger scenarios
   should be added, chosen before looking at policy rankings.
-* Per-step rewards still charge the late penalty for cargo that has already been
-  delivered (score and benchmark metrics are not affected). Fixing it changes reward
-  trajectories, so it needs its own versioned change.
-* `HardcodedAirportGenerator` returns the same `Airport` objects on every reset;
-  the test helper works around it.
+* ~~Per-step rewards still charge the late penalty for cargo that has already been
+  delivered.~~ Fixed in `1.1.0.dev2` ([ENVIRONMENT-AUDIT.md](ENVIRONMENT-AUDIT.md), F1).
+* ~~`HardcodedAirportGenerator` returns the same `Airport` objects on every reset.~~
+  Fixed in `1.1.0.dev2` (F3).
 * Separate trusted local serialization from untrusted scenario interchange.
 * Measure representative workloads before choosing performance changes.
 * Python 3.14 pickling (`Airport.counter`), versioned scenario format.
 * The remote service's `exit(0)` and evaluators writing to the current directory.
 * Assess whether historical remote results were affected by stale route data.
+
+### Environment audit (2026-12-10): implemented, awaiting review
+
+[ENVIRONMENT-AUDIT.md](ENVIRONMENT-AUDIT.md) lists 16 fixed findings, the action and
+observation contract, remaining defects and improvement options; evidence is in
+[ENVIRONMENT-AUDIT-VALIDATION.md](ENVIRONMENT-AUDIT-VALIDATION.md). Candidates for the
+next milestone, from that document: action-mask and macro-action wrappers, exposing
+hidden per-plane and per-airport state, an event-driven stepping wrapper, a graph
+encoding design, and `Box` bounds for times and weights (major version).
 
 ## Milestone 3: accessible research platform
 

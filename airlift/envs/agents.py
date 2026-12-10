@@ -159,9 +159,14 @@ class EnvAgent:
         elif action["destination"] != NOAIRPORT_ID:
             # We are ready for flight and a destination has been set
 
-            new_destination = self.routemap.airports_by_id[action["destination"]]
+            new_destination = self.routemap.airports_by_id.get(action["destination"])
 
-            if not self.routemap.reachable(self.current_airport, self.routemap.airports_by_id[action["destination"]],
+            if new_destination is None:
+                # Used to raise KeyError halfway through AirliftEnv.step (after time had advanced).
+                # Treated like an unreachable destination: warn and drop the destination.
+                warnings.append("Destination airport {} does not exist".format(action["destination"]))
+                action["destination"] = NOAIRPORT_ID
+            elif not self.routemap.reachable(self.current_airport, self.routemap.airports_by_id[action["destination"]],
                                            self.plane_type):
                 warnings.append("The destination airport is not reachable from here!")
                 action["destination"] = NOAIRPORT_ID

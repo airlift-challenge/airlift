@@ -256,7 +256,8 @@ class LocalEvaluationService:
                 self.simulation_times[-1] = time.time() - self.begin_simulation
 
             # Compute percentage complete
-            percentage_missed = self._env.metrics.missed_deliveries / self._env.metrics.total_cargo_generated
+            # An episode without cargo has nothing to miss (this used to raise ZeroDivisionError).
+            percentage_missed = self._env.metrics.missed_deliveries / max(self._env.metrics.total_cargo_generated, 1)
             self.simulation_scores[-1] = self._env.metrics.score
             self.simulation_missed_deliveries[-1] = percentage_missed
 
