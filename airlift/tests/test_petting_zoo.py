@@ -20,8 +20,8 @@ from airlift.tests.util import generate_environment
 # (not positive, though)
 
 
-def createenv(maxcycles=2**32):
-    return generate_environment(num_of_agents=1, num_of_airports=5)
+def createenv(max_cycles=2**32):
+    return generate_environment(num_of_agents=1, num_of_airports=5, max_cycles=max_cycles)
 
 
 
@@ -49,10 +49,10 @@ def test_seed():
 
     parallel_seed_test(createenv)
 
-# Skipping, because:
-# The following line always fails in max_cycles_test: "assert max_cycles == np.max(agent_counts) - 1"
-# I believe it should be "assert max_cycles == np.max(agent_counts)"
-@pytest.mark.skip(reason="max_cycles_test seems broken")
+# This test was skipped upstream as "max_cycles_test seems broken". The test was not
+# broken: createenv() ignored its max_cycles argument, so the environment never
+# reached the limit. In the AEC wrapper every agent acts max_cycles times and is then
+# stepped once more with None to remove it, hence PettingZoo's "- 1".
 def test_max_cycles():
     random.seed(3493)
     np.random.seed(3493)

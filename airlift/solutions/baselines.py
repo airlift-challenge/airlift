@@ -41,6 +41,9 @@ class ShortestPath(Solution):
         self.view = {}
         self._full_delivery_paths = {}
         self.cargo_delivered = {a: [] for a in self.agents}
+        # Rebuilt from the first observation of each episode: plane types can differ
+        # between environments, so a reused instance must not keep the previous ones.
+        self.plane_types = []
 
     def policies(self, obs, dones, infos=None):
         actions = {}

@@ -86,6 +86,32 @@ Without `--headless`, the demo draws the episode in a window. Close the window t
 stop. On a machine without a display, the visual demo stops with an error that
 suggests `--headless`.
 
+## Compare policies
+
+`airlift-benchmark` runs RandomAgent, ShortestPath and the deadline-aware reference
+policy on a suite of five small scenarios (ordinary, tight deadlines, congestion,
+route disruptions, dynamic cargo), with fresh environments and explicit seeds for
+every episode:
+
+```console
+$ airlift-benchmark                          # smoke preset: 15 short episodes, a few seconds
+$ airlift-benchmark --config development     # 5 scenarios x 10 seed pairs x 3 policies, ~20 s
+```
+
+It writes every episode, per-scenario summaries (mean, sample standard deviation,
+min/median/max) and seed-paired comparisons to a JSON file and a Markdown report.
+A crashed episode is recorded with its traceback and a command to rerun it, and the
+command exits with code 4. Configurations are strict, versioned JSON; the presets
+ship with the package. A `heldout` seed set is reserved for final evaluation and
+needs `--allow-heldout`.
+
+* [docs/BENCHMARKS.md](docs/BENCHMARKS.md): configuration format, scenarios,
+  metrics, statistics and the DeadlineAware heuristic.
+* [docs/BENCHMARK-DEVELOPMENT-REPORT.md](docs/BENCHMARK-DEVELOPMENT-REPORT.md):
+  the development-seed results. DeadlineAware is much better than ShortestPath with
+  tight deadlines; in the other four scenarios both deliver nearly everything on
+  time and differ only slightly in flight cost.
+
 ## Write a policy
 
 A policy subclasses `airlift.solutions.Solution` and returns one action per plane.
@@ -144,10 +170,16 @@ observation fields, action semantics and scoring in detail.
 * The result JSON records the seeds and dependency versions. Everything except
   the `timing` section is reproducible.
 * `airlift/tests/test_golden_trajectories.py` checks a step-by-step hash of three
-  seeded episodes, recorded with the original 2023 code and dependencies. The same
-  hashes are reproduced today on Python 3.10–3.13, NumPy 1.23–2.5, and on Windows
-  and Linux. If a future dependency release changes random-number generation, this
-  test fails, which tells you that new results are not comparable with old ones.
+  seeded episodes, recorded with the original 2023 code and dependencies and
+  reproduced on Python 3.10–3.13, NumPy 1.23–2.5, Windows and Linux. If a future
+  dependency release changes random-number generation, this test fails, which tells
+  you that new results are not comparable with old ones.
+* One scoring fix changes results deliberately: cargo that has missed its hard
+  deadline now stays missed when it is later unloaded at its destination. Previously
+  it turned into a late delivery after its miss penalty had been charged, and a
+  delivery completing one step after the hard deadline counted as delivered. Plane
+  movements are unaffected; missed counts and scores can be higher than before. In
+  the golden episodes this changed one RandomAgent result (see the test).
 * `AirliftEnv.save`/`load` and the evaluator's scenario files use pickle. Only
   load files you trust, and expect them to load only with compatible versions of
   airlift and its dependencies.

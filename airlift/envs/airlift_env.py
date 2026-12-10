@@ -267,7 +267,11 @@ class AirliftEnv(ParallelEnv):
 
         for airport in self.routemap.airports:
             for cargo in airport.cargo:
-                if airport == cargo.end_airport and cargo.delivery_time is None:
+                # Cargo that has already missed its hard deadline stays missed even if it is
+                # later unloaded at its destination. Without this check, a missed item whose
+                # -10 penalty had been charged could turn into a "late delivery" afterwards,
+                # and a delivery completing at step hard_deadline + 1 counted as delivered.
+                if airport == cargo.end_airport and cargo.delivery_time is None and not cargo.missed_hardeadline:
                     cargo.delivery_time = self._elapsed_steps
                     logger.info("Cargo delivered at: " + str(cargo.delivery_time) + " Cargo ID: " + str(cargo.id))
 
@@ -386,7 +390,9 @@ class AirliftEnv(ParallelEnv):
                     agent = self._agents[i]
                     if cargo in agent.cargo or cargo in agent.cargo_being_loaded or cargo in agent.cargo_being_unloaded:
                         cargo_is_somewhere = True
-            assert cargo_is_somewhere
+                # Checked for every cargo item (this assert used to sit after the loop,
+                # so only the last item was checked).
+                assert cargo_is_somewhere, "Cargo {} is lost".format(cargo.id)
 
         # Update total rewards from rewards for this step
         for k in self.total_rewards.keys():

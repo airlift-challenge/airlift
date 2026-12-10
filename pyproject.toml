@@ -73,6 +73,7 @@ dev = [
 
 [project.scripts]
 airlift-demo = "airlift.cli:demo"
+airlift-benchmark = "airlift.benchmark.cli:benchmark"
 
 [project.urls]
 Homepage = "https://github.com/airlift-challenge/airlift"
@@ -87,6 +88,7 @@ include = ["airlift*"]
 
 [tool.setuptools.package-data]
 "airlift.envs.png" = ["*.png"]
+"airlift.benchmark.configs" = ["*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["airlift/tests"]

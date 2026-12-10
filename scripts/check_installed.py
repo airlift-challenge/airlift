@@ -7,14 +7,17 @@ checkout cannot be imported by accident:
     python -I /path/to/airlift/scripts/check_installed.py
 
 It checks that the package and its image assets load from the installation,
-renders a frame without a window, and runs the ``airlift-demo`` console script
-headless (bounded, full, and repeated for determinism). Exits non-zero on failure.
+renders a frame without a window, runs the ``airlift-demo`` console script
+headless (bounded, full, and repeated for determinism), and runs the
+``airlift-benchmark`` smoke preset twice from its bundled configuration, comparing
+the deterministic results. Exits non-zero on failure.
 """
 import json
 import pathlib
 import subprocess
 import sys
 import sysconfig
+import tempfile
 from importlib import metadata
 
 ASSETS = ["box.png", "green_delivered.png", "plane.png", "red_missed.png", "yellow_late.png"]
@@ -29,6 +32,15 @@ def demo(*args):
     if proc.returncode != 0:
         sys.exit(f"airlift-demo {' '.join(args)} failed ({proc.returncode}):\n{proc.stderr}")
     return json.loads(proc.stdout)
+
+
+def benchmark(*args):
+    exe = pathlib.Path(sysconfig.get_path("scripts")) / (
+        "airlift-benchmark.exe" if sys.platform == "win32" else "airlift-benchmark")
+    proc = subprocess.run([exe, *args], capture_output=True, text=True)
+    if proc.returncode != 0:
+        sys.exit(f"airlift-benchmark {' '.join(args)} failed ({proc.returncode}):\n{proc.stderr}")
+    return proc
 
 
 def without_timing(result):
@@ -67,6 +79,19 @@ def main():
     full = demo("--require-complete")
     assert full["status"] == "completed", full["status"]
 
+    from airlift.benchmark import deterministic_view
+    presets = benchmark("--list").stdout
+    assert all(name in presets for name in ("smoke", "development", "heldout")), presets
+    with tempfile.TemporaryDirectory() as tmp:
+        runs = []
+        for name in ("a", "b"):
+            output = pathlib.Path(tmp) / f"smoke-{name}.json"
+            benchmark("--config", "smoke", "--quiet", "--output", str(output))
+            runs.append(json.loads(output.read_text(encoding="utf-8")))
+            assert (pathlib.Path(tmp) / f"smoke-{name}.md").exists()
+    assert runs[0]["status"] == "succeeded", runs[0]["summary"]
+    assert deterministic_view(runs[0]) == deterministic_view(runs[1]), "repeated benchmark differed"
+
     try:
         import redis  # noqa: F401
         remote_extra = True
@@ -83,6 +108,7 @@ def main():
         "bounded_run": {"status": bounded["status"], "steps": bounded["steps"]},
         "full_run": {"status": full["status"], "steps": full["steps"], "cargo": full["cargo"],
                      "score": full["metrics"]["score"]},
+        "benchmark_smoke": runs[0]["summary"],
     }, indent=2))
 
 

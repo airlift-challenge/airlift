@@ -149,7 +149,14 @@ def _get_solution_info(solution_env, solution_name, solution_seed):
 
 def generate_scenarios(output_path, scenarios: List[ScenarioInfo], multiprocess=False,
                        num_processes=multiprocessing.cpu_count() - 1, run_random=True, run_baseline=True,
-                       base_env_seed=44, base_solution_seed=33):
+                       base_env_seed=44, base_solution_seed=33, discard_if_random_not_worse=True):
+    """Save competition scenarios and their RandomAgent/ShortestPath reference results.
+
+    ``discard_if_random_not_worse`` (default True, the competition behaviour) drops any
+    scenario in which RandomAgent scored as well as or better than ShortestPath. That
+    selects scenarios by policy results; do not use the resulting set to compare
+    policies without stating it. ``airlift-benchmark`` never filters by results.
+    """
     output_path.mkdir(parents=True, exist_ok=True)
 
     if list(output_path.glob('*')):
@@ -162,7 +169,8 @@ def generate_scenarios(output_path, scenarios: List[ScenarioInfo], multiprocess=
         from joblib import Parallel, delayed
         results = Parallel(n_jobs=num_processes) \
             (delayed(generate_scenario)(scenario, output_path, base_env_seed + i, base_solution_seed + i,
-                                        run_random=run_random, run_baseline=run_baseline)
+                                        run_random=run_random, run_baseline=run_baseline,
+                                        discard_if_random_not_worse=discard_if_random_not_worse)
              for i, scenario in enumerate(scenarios))
         headers, raw_rows = zip(*results)
 
@@ -194,7 +202,8 @@ def generate_scenarios(output_path, scenarios: List[ScenarioInfo], multiprocess=
             csvwriter = csv.writer(metadatafile)
             for i, scenario in enumerate(scenarios):
                 header, row = generate_scenario(scenario, output_path, base_env_seed + i, base_solution_seed + i,
-                                                run_random=run_random, run_baseline=run_baseline)
+                                                run_random=run_random, run_baseline=run_baseline,
+                                                discard_if_random_not_worse=discard_if_random_not_worse)
                 if i == 0:
                     assert header is not None  # This could happen if first scenario generator fails
                     csvwriter.writerow(header)
@@ -206,7 +215,14 @@ def generate_scenarios(output_path, scenarios: List[ScenarioInfo], multiprocess=
     print("Done!")
 
 
-def generate_scenario(scenario, output_path, env_seed, solution_seed, run_random=True, run_baseline=True):
+def generate_scenario(scenario, output_path, env_seed, solution_seed, run_random=True, run_baseline=True,
+                      discard_if_random_not_worse=True):
+    """Save one scenario and return its metadata ``(header, row)``, or ``(None, None)``.
+
+    The random-versus-baseline filter (see ``generate_scenarios``) only applies when
+    both policies ran. Previously a baseline-only run raised a NameError here, which
+    the catch-all below turned into a silently missing scenario.
+    """
     try:
         testnum = scenario.testnum
         levelnum = scenario.levelnum
@@ -259,7 +275,8 @@ def generate_scenario(scenario, output_path, env_seed, solution_seed, run_random
 
         print("Done Generating {}".format(level_file))
 
-        if run_baseline and randomenv.metrics.score <= baselineenv.metrics.score:
+        if (discard_if_random_not_worse and run_random and run_baseline
+                and randomenv.metrics.score <= baselineenv.metrics.score):
              warnings.warn("Random solution did as well as or better than baseline solutions - omitting from metadata")
              os.remove(level_file)
              return None, None

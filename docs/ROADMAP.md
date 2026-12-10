@@ -106,6 +106,54 @@ display test on Linux.
 Acceptance: another researcher can reproduce a baseline comparison from a
 checked-in configuration and inspect individual failures.
 
+### Status (2026-12-09): benchmark milestone implemented, awaiting review
+
+Specification: [BENCHMARK-MILESTONE.md](BENCHMARK-MILESTONE.md). Evidence:
+[BENCHMARK-VALIDATION.md](BENCHMARK-VALIDATION.md). User documentation:
+[BENCHMARKS.md](BENCHMARKS.md).
+
+Delivered:
+
+* Experiment configuration and result schema: strict, versioned JSON
+  (`airlift-benchmark-config` v1, `airlift-benchmark-results` v1) recording the
+  configuration and its hash, seeds, dependency versions, statuses, deadline
+  outcomes, flight cost, lateness, score, failures with tracebacks, and timing kept
+  apart from reproducible fields.
+* `airlift-benchmark` with bundled `smoke`, `development` and guarded `heldout`
+  presets; fresh environment and policy per episode; no result-based filtering;
+  per-scenario statistics and seed-paired comparisons; exit code 4 on crashed episodes.
+* Five named scenarios whose differences from `ordinary` are documented and enforced
+  by a test.
+* `DeadlineAware` reference policy with focused behaviour tests.
+* Invariant tests (cargo custody and conservation, plane and airport capacity, soft
+  and hard deadline boundaries) and the decisions on Milestone 1 observations:
+  * `ShortestPath.plane_types` is reset per episode (fixed; regression test).
+  * `RouteInfo` no longer shares a default malfunction generator (fixed).
+  * `generate_scenario` works with the baseline only, and its result-based filter
+    can be disabled and is documented (fixed).
+  * `test_max_cycles` runs again: the test helper ignored `max_cycles`; PettingZoo's
+    check was correct.
+* Scoring fix, found by the new boundary tests: missed cargo no longer becomes
+  "delivered" when it later reaches its destination. One golden RandomAgent result
+  changed accordingly (documented in the test).
+
+Still open from Milestone 2:
+
+* Run the held-out seeds once a policy is frozen; they have not been run.
+* The scenario suite discriminates weakly: only `tight-deadlines` separates
+  ShortestPath and DeadlineAware on deadline outcomes. Harder or larger scenarios
+  should be added, chosen before looking at policy rankings.
+* Per-step rewards still charge the late penalty for cargo that has already been
+  delivered (score and benchmark metrics are not affected). Fixing it changes reward
+  trajectories, so it needs its own versioned change.
+* `HardcodedAirportGenerator` returns the same `Airport` objects on every reset;
+  the test helper works around it.
+* Separate trusted local serialization from untrusted scenario interchange.
+* Measure representative workloads before choosing performance changes.
+* Python 3.14 pickling (`Airport.counter`), versioned scenario format.
+* The remote service's `exit(0)` and evaluators writing to the current directory.
+* Assess whether historical remote results were affected by stale route data.
+
 ## Milestone 3: accessible research platform
 
 - Add tutorials for custom policies, scenario generation, and experiment analysis.

@@ -82,12 +82,15 @@ def run_episode(env, solution, env_seed=None, solution_seed=None, max_steps=None
     status = None
     steps = 0
     infos = None
+    policy_seconds = 0.0
     try:
         while True:
             if max_steps is not None and steps >= max_steps:
                 status = STEP_LIMIT
                 break
+            decision_started = time.perf_counter()
             actions = solution.policies(env.observe(), env.dones, infos=infos)
+            policy_seconds += time.perf_counter() - decision_started
             _, _, dones, infos = env.step(actions)
             steps += 1
 
@@ -107,7 +110,7 @@ def run_episode(env, solution, env_seed=None, solution_seed=None, max_steps=None
         status = INTERRUPTED
 
     return _build_result(env, solution, status, steps, max_steps, env_seed, solution_seed,
-                         reset_seconds, time.perf_counter() - started)
+                         reset_seconds, time.perf_counter() - started, policy_seconds)
 
 
 def _classify_finished_episode(env):
@@ -169,7 +172,7 @@ def to_jsonable(value):
 
 
 def _build_result(env, solution, status, steps, max_steps, env_seed, solution_seed,
-                  reset_seconds, total_seconds):
+                  reset_seconds, total_seconds, policy_seconds=0.0):
     with contextlib.redirect_stdout(sys.stderr):  # metrics code may log via print()
         metrics = env.metrics
         scenario = env.env_info
@@ -188,5 +191,8 @@ def _build_result(env, solution, status, steps, max_steps, env_seed, solution_se
         "metrics": metrics,
         "scenario": scenario,
         "versions": _versions(),
-        "timing": {"reset_seconds": round(reset_seconds, 3), "total_seconds": round(total_seconds, 3)},
+        # Wall-clock measurements: not reproducible, never compare them as results.
+        # policy_seconds covers the solution.policies() calls (not reset).
+        "timing": {"reset_seconds": round(reset_seconds, 3), "total_seconds": round(total_seconds, 3),
+                   "policy_seconds": round(policy_seconds, 6)},
     })

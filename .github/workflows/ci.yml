@@ -37,10 +37,15 @@ jobs:
         run: python -m pytest airlift/tests -q --run-redis -k remote
       - name: Headless demo
         run: airlift-demo --headless --require-complete --output demo-result.json
+      - name: Benchmark smoke preset (bounded; fails on any crashed episode)
+        run: airlift-benchmark --config smoke --quiet --output benchmark-smoke.json
       - uses: actions/upload-artifact@v4
         with:
           name: demo-result-${{ matrix.os }}-py${{ matrix.python }}
-          path: demo-result.json
+          path: |
+            demo-result.json
+            benchmark-smoke.json
+            benchmark-smoke.md
 
   oldest-dependencies:
     name: tests (oldest supported dependencies, Python 3.10)
@@ -55,6 +60,8 @@ jobs:
       - run: python -m pip freeze
       - name: Core tests
         run: python -m pytest airlift/tests -q -rsx
+      - name: Benchmark smoke preset
+        run: airlift-benchmark --config smoke --quiet --output benchmark-smoke.json
 
   installed-wheel:
     name: installed wheel smoke test (no extras)

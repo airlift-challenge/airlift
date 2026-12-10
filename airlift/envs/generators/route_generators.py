@@ -213,7 +213,9 @@ class RouteInfo(NamedTuple):
     plane_id: PlaneTypeID = 0
     cost: int = 1
     time: int = 1
-    malfunction_generator: EventIntervalGenerator = NoEventIntervalGen()
+    # None means "no disruptions": each route then gets its own NoEventIntervalGen.
+    # (A shared default instance would be one object for every RouteInfo ever created.)
+    malfunction_generator: EventIntervalGenerator = None
 
 
 class HardcodedRouteGenerator(RouteGenerator):
@@ -232,7 +234,8 @@ class HardcodedRouteGenerator(RouteGenerator):
                                routemap.airports_by_id[r.end],
                                time=r.time,
                                cost=r.cost,
-                               malfunction_generator=r.malfunction_generator,
+                               malfunction_generator=(r.malfunction_generator if r.malfunction_generator is not None
+                                                      else NoEventIntervalGen()),
                                bidirectional=True)
         routemap.set_poisson_params(self.poisson_lambda)
 

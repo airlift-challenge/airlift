@@ -6,6 +6,8 @@ unchanged with this code on Python 3.12, numpy 2.5 and networkx 3.7.  Each hash
 covers, at every step: rewards, dones, active cargo, every plane's state,
 location, destination and cargo, and every route's availability/malfunction.
 
+One case was updated deliberately; see the comment on "small/random".
+
 A failure means simulation behaviour changed.  If a dependency upgrade caused it
 (for example NumPy changing a random-number algorithm), results are no longer
 comparable with earlier experiments; record that rather than updating the hashes.
@@ -65,9 +67,15 @@ CASES = {
     "small/shortest": (small_env, ShortestPath, 11, 12,
                        {"cargo": 11, "missed": 0, "score": 0.120249661, "steps": 514,
                         "trajectory": "7d6a1ee5332e4aee"}),
+    # Documented behaviour change (benchmark milestone): cargo that has missed its hard
+    # deadline can no longer become "delivered" when it is later unloaded at its
+    # destination. In this episode one item did exactly that. Every plane's state,
+    # location, destination and cargo are unchanged at every step; only that item's
+    # outcome (late delivery -> missed) and therefore rewards, missed count and score
+    # differ. Upstream values: missed 5, score 53.099863162, trajectory a7786695ee148aaf.
     "small/random": (small_env, RandomAgent, 13, 14,
-                     {"cargo": 11, "missed": 5, "score": 53.099863162, "steps": 1500,
-                      "trajectory": "a7786695ee148aaf"}),
+                     {"cargo": 11, "missed": 6, "score": 61.518613162, "steps": 1500,
+                      "trajectory": "585b347b331fe19d"}),
     "demo/shortest": (create_env, ShortestPath, 325, 4594454,
                       {"cargo": 50, "missed": 0, "score": 0.691702894, "steps": 3606,
                        "trajectory": "63a7f9311b631fc5"}),
