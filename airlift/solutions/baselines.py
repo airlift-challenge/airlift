@@ -6,8 +6,15 @@ from airlift.envs.airlift_env import ObservationHelper as oh, ActionHelper, NOAI
 from airlift.solutions import Solution
 
 
-# Random agent which chooses only valid actions
 class RandomAgent(Solution):
+    """Random reference policy.
+
+    It uses the legacy sampler (``ActionHelper.sample_valid_actions(..., respect_capacity=False)``), which
+    ignores plane weight limits: sampled loads that do not fit are refused by the environment with a warning.
+    That is deliberate. ``random_score`` in competition metadata, the golden trajectories and published
+    results were all produced with this sampler, and switching to the capacity-aware sampler would change
+    seeded trajectories and therefore those reference numbers.
+    """
     def __init__(self):
         super().__init__()
 
@@ -16,7 +23,7 @@ class RandomAgent(Solution):
         self._action_helper = ActionHelper(np_random=self._np_random)
 
     def policies(self, obs, dones, infos=None):
-        return self._action_helper.sample_valid_actions(observation=obs)
+        return self._action_helper.sample_valid_actions(observation=obs, respect_capacity=False)
 
 
 class ShortestPath(Solution):

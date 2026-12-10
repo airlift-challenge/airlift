@@ -311,10 +311,12 @@ def test_helper_actions_do_not_share_lists_or_generators():
 
 
 def test_sampling_does_not_reorder_the_observation():
-    obs = {"a": {"cargo_at_current_airport": [3, 1, 2], "cargo_onboard": [9, 8], "available_routes": [2, 1]}}
-    before = copy.deepcopy(obs)
-    ActionHelper(np.random.default_rng(1)).sample_valid_actions(obs)
-    assert obs == before
+    obs = {"a": sampler_obs(10, {3: 1, 1: 1, 2: 1}, {9: 1, 8: 1}, routes=[2, 1])}
+    graph = obs["a"]["globalstate"]["route_map"][0]
+    before = copy.deepcopy(obs, memo={id(graph): graph})  # DiGraph has no value equality
+    for respect_capacity in (True, False):
+        ActionHelper(np.random.default_rng(1)).sample_valid_actions(obs, respect_capacity=respect_capacity)
+        assert obs == before
 
 
 def test_env_sample_valid_actions_runs_an_episode_reproducibly():
@@ -326,12 +328,139 @@ def test_env_sample_valid_actions_runs_an_episode_reproducibly():
             actions = env.sample_valid_actions()
             assert set(actions) == set(env.agents)
             for a, action in actions.items():
-                valid, warnings = ActionHelper.is_action_valid(action, env.observe(a))
-                assert set(warnings) <= {W.AGENT_MAX_WEIGHT_EXCEEDED}  # the sampler ignores weight
-            env.step(actions)
+                assert ActionHelper.is_action_valid(action, env.observe(a)) == (True, [])  # capacity too (F20)
+            _, _, _, info = env.step(actions)
+            assert not any("weight limit" in w for i in info.values() for w in i["warnings"])
             trace.append(fingerprint(env))
         return trace
     assert run() == run()
+
+
+# ------------------------------------------------------------------ capacity-aware sampling (F20)
+
+class ScriptedRandom:
+    """Stands in for a NumPy generator: ``ActionHelper`` draws these values in order, then 0.0 forever."""
+    def __init__(self, draws):
+        self.draws = list(draws)
+
+    def random(self, size):
+        out = (self.draws + [0.0] * size)[:size]
+        self.draws = self.draws[size:]
+        return np.array(out[::-1])  # ActionHelper pops its cache from the end
+
+
+KEEP, DROP = 0.9, 0.1  # coin flips: kept when > 0.5
+
+
+def sampler_obs(max_weight, at_airport, onboard, routes=(), unknown=()):
+    """An agent observation with cargo weights given as {cargo_id: weight}; ``unknown`` IDs are not in
+    ``active_cargo`` (their weight is not observable)."""
+    cargo = {**at_airport, **onboard}
+    active = [CargoObservation(c, 0, 9, w, 0, 1, 100, 200) for c, w in cargo.items() if c not in unknown]
+    return {"cargo_at_current_airport": list(at_airport), "cargo_onboard": list(onboard),
+            "available_routes": list(routes), "plane_type": 0, "max_weight": max_weight,
+            "current_weight": sum(onboard.values()),
+            "globalstate": {"active_cargo": active, "route_map": {0: nx.DiGraph()}}}
+
+
+def sample(obs, draws, respect_capacity=True):
+    helper = ActionHelper(ScriptedRandom(draws))
+    return helper.sample_valid_actions({"a": obs}, respect_capacity=respect_capacity)["a"]
+
+
+def test_capacity_sampler_loads_nothing_onto_a_full_plane():
+    obs = sampler_obs(10, {1: 1, 2: 2}, {5: 10})
+    draws = [KEEP, KEEP, DROP, 0.0]  # load flips for 1, 2; unload flip for 5; destination
+    action = sample(obs, draws)
+    assert action["cargo_to_load"] == [] and action["cargo_to_unload"] == []
+    assert ActionHelper.is_action_valid(action, obs) == (True, [])
+    legacy = sample(obs, draws, respect_capacity=False)
+    assert legacy["cargo_to_load"] == [1, 2]
+    assert ActionHelper.is_action_valid(legacy, obs) == (False, [W.AGENT_MAX_WEIGHT_EXCEEDED])
+
+
+def test_capacity_sampler_with_mixed_weights_keeps_what_fits_in_id_order():
+    obs = sampler_obs(10, {4: 2, 1: 5, 3: 1, 2: 4}, {7: 3})
+    # Sorted load candidates 1(5) 2(4) 3(1) 4(2), all flipped in; 7 free units: 1 fits (2 left), 2 does not,
+    # 3 fits (1 left), 4 does not.
+    action = sample(obs, [KEEP] * 4 + [DROP, 0.0])
+    assert action["cargo_to_load"] == [1, 3]
+    assert ActionHelper.is_action_valid(action, obs) == (True, [])
+    # Coin flips still apply: with 1 dropped, 2, 3 and 4 fit exactly (4 + 1 + 2 = 7).
+    assert sample(obs, [DROP] + [KEEP] * 3 + [DROP, 0.0])["cargo_to_load"] == [2, 3, 4]
+
+
+def test_capacity_sampler_counts_simultaneous_unloading():
+    obs = sampler_obs(10, {1: 6}, {7: 6, 8: 3})
+    unloading_7 = sample(obs, [KEEP, KEEP, DROP, 0.0])  # 1 in; 7 out, 8 stays
+    assert unloading_7["cargo_to_unload"] == [7] and unloading_7["cargo_to_load"] == [1]
+    assert ActionHelper.is_action_valid(unloading_7, obs) == (True, [])
+    unloading_8 = sample(obs, [KEEP, DROP, KEEP, 0.0])  # 1 + 3 = 4 free: 6 does not fit
+    assert unloading_8["cargo_to_unload"] == [8] and unloading_8["cargo_to_load"] == []
+    assert sample(obs, [KEEP, DROP, DROP, 0.0])["cargo_to_load"] == []
+
+
+def test_capacity_sampler_does_not_trust_unobservable_weights():
+    obs = sampler_obs(10, {1: 1, 2: 1}, {7: 9, 8: 0}, unknown=(2, 7))
+    # 7's weight is not observable, so unloading it frees nothing (as in is_action_valid); 2 cannot be checked.
+    action = sample(obs, [KEEP, KEEP, KEEP, DROP, 0.0])
+    assert action == {"priority": 1, "cargo_to_load": [1], "cargo_to_unload": [7], "destination": NOAIRPORT_ID}
+    assert ActionHelper.is_action_valid(action, obs) == (True, [])
+    no_state = dict(obs)
+    del no_state["globalstate"]
+    assert sample(no_state, [KEEP, KEEP, KEEP, DROP, 0.0])["cargo_to_load"] == []
+
+
+def test_capacity_sampler_is_seeded_and_matches_legacy_when_capacity_does_not_bind():
+    roomy = {a: sampler_obs(10 ** 6, {i: 1 for i in range(a * 20, a * 20 + 12)},
+                            {i: 1 for i in range(a * 20 + 12, a * 20 + 18)}, routes=[1, 2, 3]) for a in range(3)}
+    tight = {a: sampler_obs(5, {i: 1 + i % 3 for i in range(a * 20, a * 20 + 12)},
+                            {i: 1 for i in range(a * 20 + 12, a * 20 + 15)}) for a in range(3)}
+
+    def draw(obs, respect_capacity, seed=7, rounds=5):
+        helper = ActionHelper(np.random.default_rng(seed))
+        return [helper.sample_valid_actions(obs, respect_capacity=respect_capacity) for _ in range(rounds)]
+
+    assert draw(roomy, True) == draw(roomy, False)
+    assert draw(tight, True) == draw(tight, True)
+    assert draw(tight, True) != draw(tight, True, seed=8)
+    capped, legacy = draw(tight, True), draw(tight, False)
+    assert capped != legacy
+    for c_round, l_round in zip(capped, legacy):
+        for a in tight:
+            assert ActionHelper.is_action_valid(c_round[a], tight[a]) == (True, [])
+            # Same draws: identical unloads and destination; loads are an ordered subset of the legacy loads.
+            assert c_round[a]["cargo_to_unload"] == l_round[a]["cargo_to_unload"]
+            assert c_round[a]["destination"] == l_round[a]["destination"]
+            assert set(c_round[a]["cargo_to_load"]) <= set(l_round[a]["cargo_to_load"])
+
+
+def test_env_sampler_respects_capacity_where_legacy_sampling_would_not():
+    env = generate_environment(num_of_agents=2, num_of_airports=4, processing_time=1,
+                               cargo_generator=StaticCargoGenerator(30), max_cycles=150)
+    env.reset(seed=1)
+    legacy_overweight = 0
+    while not all(env.dones.values()):
+        obs = env.observe()
+        live = {a: obs[a] for a in env.agents}
+        # What the legacy sampler would have drawn from the same generator state.
+        legacy = copy.deepcopy(env._action_helper).sample_valid_actions(live, respect_capacity=False)
+        actions = env.sample_valid_actions()
+        for a in actions:
+            legacy_overweight += W.AGENT_MAX_WEIGHT_EXCEEDED in ActionHelper.is_action_valid(legacy[a], live[a])[1]
+            assert ActionHelper.is_action_valid(actions[a], live[a]) == (True, [])
+            assert set(actions[a]["cargo_to_load"]) <= set(legacy[a]["cargo_to_load"])
+        _, _, _, info = env.step(actions)
+        assert not any("weight limit" in w for i in info.values() for w in i["warnings"])
+    assert legacy_overweight > 0  # the scenario does exercise the weight limit
+
+
+def test_random_agent_keeps_the_legacy_sampler():
+    obs = {"a": sampler_obs(10, {1: 1, 2: 2}, {5: 10})}
+    agent = RandomAgent()
+    agent.reset(obs, seed=1)
+    agent._action_helper._np_random = ScriptedRandom([KEEP, KEEP, DROP, 0.0])
+    assert agent.policies(obs, {"a": False})["a"]["cargo_to_load"] == [1, 2]
 
 
 # ------------------------------------------------------------------ action validation (F8, F9)

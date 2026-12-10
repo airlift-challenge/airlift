@@ -101,6 +101,31 @@ class LocalEvaluationService:
             self.seeds.append(int(df.at[index, 'seed']))
             self.baseline_scores.append(float(df.at[index, 'baseline_score']))
             self.random_scores.append(float(df.at[index, 'random_score']))
+        self._validate_reference_scores()
+
+    def _validate_reference_scores(self):
+        """Reject metadata whose reference scores cannot normalize an episode.
+
+        An episode's normalized score is ``(random_score - score) / (random_score - baseline_score)``. It is
+        undefined when the two reference scores are equal (the denominator is zero) or when either is not
+        finite (NaN or infinity). There is no truthful score to substitute and silently skipping the episode
+        would change what the overall score sums over, so the whole evaluation is refused here, at
+        construction, before any episode runs or any results file is written.
+        """
+        for i, (random_score, baseline_score) in enumerate(zip(self.random_scores, self.baseline_scores)):
+            where = "scenario test_id={} level_id={} ({})".format(
+                self.test_ids[i], self.level_ids[i], self.env_filenames[i])
+            if not (np.isfinite(random_score) and np.isfinite(baseline_score)):
+                raise ValueError(
+                    "{}: random_score={!r} and baseline_score={!r} must both be finite; the normalized score "
+                    "(random_score - score) / (random_score - baseline_score) is undefined otherwise."
+                    .format(where, random_score, baseline_score))
+            if random_score == baseline_score:
+                raise ValueError(
+                    "{}: random_score and baseline_score are both {!r}, so the normalized score "
+                    "(random_score - score) / (random_score - baseline_score) divides by zero and is "
+                    "undefined. Regenerate the reference results or remove this scenario from metadata.csv."
+                    .format(where, random_score))
 
     def exceeded_missed_threshold(self, test_id):
         assert self.current_test in self.simulation_percentage_missed_per_test, \

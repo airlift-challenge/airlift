@@ -194,6 +194,14 @@ observation fields, action semantics and scoring in detail.
   and `globalstate["time_step"]` gives the current step. Details, the full action and
   observation contract, and the remaining limitations:
   [docs/ENVIRONMENT-AUDIT.md](docs/ENVIRONMENT-AUDIT.md).
+
+  After review: `ActionHelper.sample_valid_actions` and `AirliftEnv.sample_valid_actions`
+  now respect plane weight limits (counting cargo unloaded in the same order), so their
+  actions are always valid; pass `respect_capacity=False` for the old sampler.
+  `RandomAgent` keeps the old sampler, so its seeded results and `random_score` values
+  are unchanged. The local evaluator now refuses `metadata.csv` rows whose
+  `random_score` equals `baseline_score` or is not finite, because the normalised score
+  is undefined for them.
 * `AirliftEnv.save`/`load` and the evaluator's scenario files use pickle. Only
   load files you trust, and expect them to load only with compatible versions of
   airlift and its dependencies.

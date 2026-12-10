@@ -143,3 +143,18 @@ building new observation objects every step).
 * Remote evaluation of a disruption-free scenario end to end: the serialisation failure and its fix
   were shown with `pack_observations` + `msgpack.packb`, not a full client/service round trip.
 * Held-out benchmark seeds (deliberately not run).
+
+## 9. Review follow-up (F19, F20 and prose corrections)
+
+Run on Windows, Python 3.12, `<venv>` source tree, after the follow-up changes on top of `687c64b`.
+
+| Check | Result |
+|---|---|
+| New/changed tests against the `687c64b` sources (evaluator, env and baselines reverted, tests kept) | 12 failed: the 5 reference-score rejection cases, the 6 capacity-sampler tests and the updated no-mutation test (old sampler takes no `respect_capacity`) |
+| `python -m pytest airlift/tests -q` | 181 passed, 4 skipped, 2 xfailed |
+| `python -m pytest airlift/tests --run-redis -k remote -q` (fakeredis) | 3 passed |
+| `airlift-benchmark` (smoke) on `687c64b` and on the follow-up tree | exit 0 both; `episodes`, `aggregates` and `comparisons` identical apart from timing fields |
+| `test_golden_trajectories.py` | unchanged file, passes (RandomAgent uses the legacy sampler) |
+
+Not run for the follow-up: the wheel and oldest-pin environments of section 6, Linux/macOS, the
+display tests and a real Redis server.

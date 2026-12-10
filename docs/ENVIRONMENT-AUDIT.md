@@ -9,8 +9,8 @@ or regression test (`airlift/tests/test_environment_audit.py` unless another fil
 
 ## Summary
 
-* 16 findings fixed (F1–F14, F17, F18; several cover more than one defect) and two additive
-  observation features (F15, F16). The package version is now `1.1.0.dev2`.
+* 18 findings fixed (F1–F14, F17–F20; several cover more than one defect) and two additive
+  observation features (F15, F16). F19 and F20 were added after independent review. The package version is now `1.1.0.dev2`.
 * Two fixes change results of runs that worked before: per-step **rewards** (F1) and **episode
   length/status** for dynamic-cargo episodes that finish early (F13). Neither changes plane
   movements, cargo outcomes, missed counts or scores in any golden or development-benchmark
@@ -20,10 +20,15 @@ or regression test (`airlift/tests/test_environment_audit.py` unless another fil
 * Three additive interface changes: `globalstate["time_step"]`, a per-airport
   `processing_time` node attribute, and two new `ObservationWarnings` members.
 * One deliberate compatibility change: observations returned by `reset()`/`step()` are now
-  snapshots rather than one dictionary updated in place (F10). Code that kept the `reset()`
-  observation and expected it to change will now see the old values.
+  snapshots rather than one dictionary updated in place (F10), except the `route_map` graphs, which
+  remain a live view shared with the environment. Code that kept the `reset()` observation and
+  expected it to change will now see the old values (but current route graphs).
+* Two further behaviour changes from review: the local evaluator refuses metadata whose reference
+  scores make normalisation undefined (F19), and `ActionHelper.sample_valid_actions` /
+  `AirliftEnv.sample_valid_actions` now respect the weight limit by default (F20). `RandomAgent`
+  opts into the legacy sampler, so its seeded trajectories and the golden results are unchanged.
 * Not fixed (documented under Remaining defects): graph-space flattening, some declared space
-  bounds, the hidden in-flight/queue state, and evaluator normalisation by zero.
+  bounds, and the hidden in-flight/processing/queue state.
 
 ## Severity scale
 
@@ -133,9 +138,8 @@ class and always raised `TypeError`.
 
 *Fix.* Fresh generator per helper; new lists (also for a single NumPy integer ID); sort a copy;
 `sample_valid_actions()` uses a helper seeded from the environment's action seed and samples only
-live agents. Test: a full episode driven by `env.sample_valid_actions()` is reproducible, and every
-sampled action passes `is_action_valid` except, possibly, the weight check (the sampler ignores
-weight; documented).
+live agents. Test: a full episode driven by `env.sample_valid_actions()` is reproducible. (This
+finding originally left the sampler ignoring weight; F20 makes it capacity-aware.)
 
 ### F8. Malformed actions crashed mid-step and left the episode half-advanced (High)
 
@@ -276,6 +280,57 @@ before).
 * `test_golden_trajectories.py` now records a reward-free "dynamics" hash next to the full hash, so
   a reward-only change can be shown to leave the simulation untouched.
 
+### F19. Evaluator normalisation undefined for equal or non-finite reference scores (Medium)
+
+*Evidence.* `LocalEvaluationService.env_step` computes each episode's normalised score as
+`(random_score - score) / (random_score - baseline_score)`. With equal reference scores in
+`metadata.csv` the first finished episode raised `ZeroDivisionError` after episodes had run and
+`scores.txt` had been written. Non-finite reference scores gave meaningless results without an
+error: NaN in either score, or an infinite random score, made the normalised score NaN and so the
+overall score NaN; an infinite baseline score with a finite random score made every episode score 0
+regardless of the policy. `generate_scenario` removes equal-score scenarios only when
+`discard_if_random_not_worse` is on, and hand-written or edited metadata is not checked at all.
+
+*Fix.* The metadata is validated at construction, before any episode runs or any file is written.
+Equal or non-finite reference scores raise `ValueError` naming the scenario (test ID, level ID,
+file). The normalised score is undefined for such a scenario, so the evaluator neither invents a
+value (0, 1) nor skips the episode, which would silently change what the overall score sums.
+Valid metadata is scored exactly as before. Tests: `test_evaluator_reference_scores.py` (equal,
+NaN, infinite, and an ordinary pair whose normalised score is checked against the formula).
+
+### F20. Random action sampling ignored plane capacity (Medium)
+
+*Evidence.* `ActionHelper.sample_valid_actions` kept each cargo item with probability 1/2 without
+looking at weight, so on full planes or with heavy cargo it returned actions that `is_action_valid`
+rejects with `AGENT_MAX_WEIGHT_EXCEEDED` (F7's test allowed exactly that warning). Its name promised
+valid actions.
+
+*Fix.* `sample_valid_actions(observation, *, respect_capacity=True)`. By default sampled loads are
+kept, in ascending cargo-ID order, only while they fit in
+`max_weight - current_weight + weight of the sampled unloads`, which is how the environment applies
+an order (unload first, then load). Weights come from `globalstate["active_cargo"]`. Onboard cargo
+whose weight is not listed there frees no capacity, as in `is_action_valid`. Cargo to load whose
+weight is not listed is not loaded, which is stricter than `is_action_valid` (it counts such cargo
+as weightless): in practice this is cargo past its hard deadline that still waits at an airport and
+so appears in `cargo_at_current_airport` but not in `active_cargo`. Every returned action passes
+`is_action_valid`. Neither the observation nor its
+lists are modified. `AirliftEnv.sample_valid_actions()` uses the default. `respect_capacity=False`
+is the documented legacy sampler; `RandomAgent` uses it explicitly, so its seeded trajectories,
+`random_score` values and the golden hashes are unchanged (the golden test was not edited). Both
+modes consume the same random numbers in the same order, so they return the same unloads and
+destination, the capacity-aware loads are a subset of the legacy loads, and the actions are identical
+whenever capacity does not bind and all sampled loads have observable weights.
+
+*Behaviour change.* `AirliftEnv.sample_valid_actions()` and direct callers of
+`ActionHelper.sample_valid_actions` without the keyword get different actions when capacity binds
+(fewer loads), and from then on different trajectories. Tests in `test_environment_audit.py`:
+full plane, mixed weights, simultaneous unload and load, unknown weights, mode equivalence when
+capacity does not bind, seeded determinism, no mutation, `RandomAgent` still sampling the legacy
+way, and a 150-step two-plane static-cargo episode in which the legacy sampler would have exceeded
+the weight limit but every `env.sample_valid_actions()` action is valid and the environment issues
+no weight-limit warning. (In the disrupted 120-step scenario of the existing reproducibility test
+the weight limit never binds; the only differences there are skipped loads of missed cargo.)
+
 ## Action contract (as implemented)
 
 Per agent, a dictionary (or `None`):
@@ -320,7 +375,9 @@ Suitability:
   libraries cannot handle (`List.sample` also draws duplicates). Masks must be built from
   `available_routes`, `cargo_at_current_airport` and `cargo_onboard`. Most steps are irrelevant
   (planes in flight or processing), and actions given then overwrite pending orders. Agents act
-  simultaneously but share one reward signal (every cargo penalty is charged to every agent).
+  simultaneously. Rewards are not one identical team reward: each step's reward is the shared cargo
+  penalty (every late or missed penalty is charged to every live agent) plus that plane's own
+  movement cost while it is flying, so agents' rewards differ by their movement costs.
 
 ## Observation contract (as implemented)
 
@@ -355,13 +412,20 @@ Information structure:
 
 * **Not partially observable between agents.** Every agent receives the full global state, including
   all other planes' positions, cargo and pending orders. It is a centralised, fully shared
-  observation; the "multi-agent" aspect is in action decomposition and the shared reward.
-* **Hidden state** (so observations are not Markov): progress of a flight (`elapsed_flight_time`;
-  inferable from history and edge `time`), processing time left, airport queues and the number of
-  planes processing (capacity use), which plane holds a cargo item (inferable from `agents`), the
-  disruption process (Poisson rate, durations), and future dynamic cargo. `state()` is therefore not
-  the complete Markov state; the complete state includes generators' RNG states, queues and
-  counters.
+  observation; the "multi-agent" aspect is in action decomposition and in the partly shared reward
+  (shared cargo penalties, per-plane movement costs).
+* **Missing current state** (this is what makes observations non-Markov): progress of a flight
+  (`elapsed_flight_time`; inferable from history and edge `time`), processing time left, airport
+  queue order and the number of planes processing (capacity use). These are part of the present
+  configuration and change what happens next, so `state()` is not a Markov state. Queue length
+  alone would not be enough: the next plane served depends on queue order and priority.
+* **Unpredictable future draws** (not by themselves a Markov violation): future dynamic cargo and
+  new disruptions are drawn from the generators' RNGs. A Markov observation must determine the
+  *distribution* of the next state, not its realisation, so it need not expose RNG states or future
+  draws, provided the generators' parameters are fixed per scenario and the draws do not depend on
+  unobserved history. (Exposing the RNG state would make the environment deterministic given the
+  observation, which is a different and stronger property.) Which plane holds a cargo item is
+  inferable from `agents`.
 * **Leakage of future information**: `mal` reveals the exact remaining duration of each disruption,
   while `expected_mal_steps` gives its mean. This is upstream design; whether planners should see
   exact durations is a benchmark-design decision.
@@ -382,14 +446,14 @@ Information structure:
    flattening and RL wrappers: a major-version change.
 3. **`StaticCargoGenerator` deadlines assume uniform processing times** (`routemap.airports[0]`).
    Changing it changes generated deadlines and therefore every seeded scenario.
-4. **Evaluator normalisation** divides by `random_score - baseline_score`; equal scores divide by
-   zero. `generate_scenario` discards such scenarios only when `discard_if_random_not_worse` is on.
+4. *(Fixed by F19.)* Evaluator normalisation by zero: `LocalEvaluationService` now rejects such
+   metadata at construction.
 5. **Termination signal.** `dones` merges termination and truncation (PettingZoo 1.18 API). The
    runner distinguishes them (`completed`/`truncated`); a migration to `terminations`/`truncations`
    belongs to the planned Gymnasium/PettingZoo migration. At `max_cycles`, undelivered cargo whose
    hard deadline has not passed is "pending", not missed.
-6. **Shared reward, no per-agent credit**, and the missed-item lateness asymmetry (F1) are upstream
-   design, kept for comparability.
+6. **Shared cargo penalties, no per-agent credit for cargo** (only movement cost is per plane), and
+   the missed-item lateness asymmetry (F1) are upstream design, kept for comparability.
 7. `FlatArea.get_grid_mask` uses `functools.lru_cache` on methods (bounded at 128 entries per method;
    minor retention).
 8. Saved environments and scenario files are pickles; only load trusted files (unchanged).
@@ -417,6 +481,9 @@ Classified as **now** (delivered here), **additive** (safe without breaking call
   native action and using `None` while a plane is busy. This removes the subset explosion and the
   overwrite pitfall. It changes the decision granularity (one item per order), so it must be compared
   against the native interface before being used for benchmark claims.
+* not delivered by F20: F20 only makes the existing random sampler capacity-aware. The broader
+  action redesign (wrappers, masks, a native action space that encodes capacity, and the
+  Gymnasium/PettingZoo API) remains future work as listed here.
 * additive: an **event-driven wrapper** that advances the simulation until some plane needs orders
   (removing thousands of no-op steps), returning the elapsed steps and accumulated reward.
 * major: Gymnasium/PettingZoo migration with `terminations`/`truncations`, `Sequence`/`Graph` spaces

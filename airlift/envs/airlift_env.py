@@ -939,8 +939,9 @@ class AirliftEnv(ParallelEnv):
 
     def sample_valid_actions(self):
         """Sample an action for every live agent with :meth:`ActionHelper.sample_valid_actions`, using the
-        environment's action seed. (Earlier versions called the helper's instance method on the class and
-        always raised TypeError.)"""
+        environment's action seed. Sampling respects each plane's weight limit, so every action passes
+        :meth:`ActionHelper.is_action_valid`. (Earlier versions called the helper's instance method on the
+        class and always raised TypeError.)"""
         if self.num_resets == 0:
             EnvLogger.error_observe_before_reset()
         obs = self.observe()
@@ -994,16 +995,64 @@ class ActionHelper:
         val = [c for c in sorted(cargo) if self._rand() > 0.5]
         return val
 
-    def sample_valid_actions(self, observation):
+    def sample_valid_actions(self, observation, *, respect_capacity=True):
+        """Sample a random action for every agent in ``observation`` (a dict of per-agent observations).
+
+        Each cargo item at the plane's airport and each item on board is kept with probability 1/2, and the
+        destination is drawn uniformly from "stay" (``NOAIRPORT_ID``) and the available routes. Priority is
+        always 1. Neither the observation nor its lists are modified.
+
+        ``respect_capacity=True`` (the default) drops sampled loads that would exceed the plane's weight limit,
+        so every returned action passes :meth:`is_action_valid`. Capacity is checked the way the environment
+        applies an action: the sampled unloads are removed first, then the sampled loads are kept in ascending
+        cargo-ID order while they fit within ``max_weight - current_weight + unloaded weight``. Weights are read
+        from ``globalstate["active_cargo"]``. Onboard cargo whose weight is not listed there frees no capacity
+        (as in :meth:`is_action_valid`). Cargo to load whose weight is not listed is never loaded, because its
+        fit cannot be checked; this is stricter than :meth:`is_action_valid`, which counts it as weightless.
+        In practice that is cargo that has missed its hard deadline but still waits at the airport: it is in
+        ``cargo_at_current_airport`` but no longer in ``active_cargo``. When an agent's observation has no
+        ``globalstate`` no weights are known, so no cargo is loaded.
+
+        ``respect_capacity=False`` is the legacy sampler, kept so that :class:`~airlift.solutions.baselines.RandomAgent`
+        and the reference results generated with it stay reproducible. It ignores the weight limit, so its
+        actions can be reported as ``AGENT_MAX_WEIGHT_EXCEEDED`` and the environment then refuses the loads
+        that do not fit.
+
+        Both modes draw the same random numbers in the same order (load coin flips, unload coin flips, then
+        the destination), so for a given generator they return the same unloads and destination, and the
+        capacity-aware loads are a subset of the legacy loads; they are identical whenever the weight limit
+        does not bind and every sampled load's weight is observable.
+        """
         actions = {}
         for a in observation:
             obs = observation[a]
 
+            cargo_to_load = self._sample_cargo(obs["cargo_at_current_airport"])
+            cargo_to_unload = self._sample_cargo(obs["cargo_onboard"])
+            destination = self._choice([NOAIRPORT_ID] + list(obs["available_routes"]))
+            if respect_capacity:
+                cargo_to_load = self._loads_within_capacity(obs, cargo_to_load, cargo_to_unload)
+
             actions[a] = {"priority": 1,
-                          "cargo_to_load": self._sample_cargo(obs["cargo_at_current_airport"]),
-                          "cargo_to_unload": self._sample_cargo(obs["cargo_onboard"]),
-                          "destination": self._choice([NOAIRPORT_ID] + list(obs["available_routes"]))}
+                          "cargo_to_load": cargo_to_load,
+                          "cargo_to_unload": cargo_to_unload,
+                          "destination": destination}
         return actions
+
+    @staticmethod
+    def _loads_within_capacity(obs, cargo_to_load, cargo_to_unload):
+        """Keep the prefix-greedy subset of ``cargo_to_load`` (in the given order) that fits after unloading."""
+        state = obs.get("globalstate")
+        weights = {c.id: c.weight for c in state["active_cargo"]} if state is not None else {}
+        freed = sum(weights.get(c, 0) for c in cargo_to_unload)
+        free = obs["max_weight"] - obs["current_weight"] + freed
+        kept = []
+        for c in cargo_to_load:
+            w = weights.get(c)
+            if w is not None and w <= free:
+                kept.append(c)
+                free -= w
+        return kept
 
     @staticmethod
     def load_action(cargo_to_load) -> dict:
