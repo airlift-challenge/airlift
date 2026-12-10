@@ -12,11 +12,18 @@ def generate_environment(num_of_airports: int = 5,
                          working_capacity: int = 1,
                          make_drop_off_area=False,
                          make_pick_up_area=False,
-                         malfunction_generator=NoEventIntervalGen(),
+                         malfunction_generator=None,
                          poisson_lambda=0,
-                         cargo_generator=StaticCargoGenerator(1),
-                         plane_types=[PlaneType(id=0, model='A0', max_range=2.0, speed=0.1, max_weight=5)],
+                         cargo_generator=None,
+                         plane_types=None,
                          max_cycles=10 ** 4):
+    # Build defaults per call so that environments never share generator state.
+    if malfunction_generator is None:
+        malfunction_generator = NoEventIntervalGen()
+    if cargo_generator is None:
+        cargo_generator = StaticCargoGenerator(1)
+    if plane_types is None:
+        plane_types = [PlaneType(id=0, model='A0', max_range=2.0, speed=0.1, max_weight=5)]
     return AirliftEnv(
         world_generator=AirliftWorldGenerator(
             plane_types=plane_types,

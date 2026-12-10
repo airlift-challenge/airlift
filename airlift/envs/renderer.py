@@ -1,18 +1,26 @@
 import itertools
 import os
 from datetime import datetime
+from pathlib import Path
 from typing import List
 
 import PIL.ImageDraw
 import numpy as np
-import pyglet as pgl
 from PIL import Image
 from PIL.Image import Resampling
 
 from airlift.envs.agents import PlaneState, EnvAgent
 from airlift.envs.route_map import RouteMap
 from airlift.envs.world_map import EmptyArea
-from airlift.utils.definitions import ROOT_DIR
+
+# Icons ship inside the package (airlift/envs/png), so resolve them relative to
+# this module rather than the source checkout.
+ASSET_DIR = Path(__file__).resolve().parent / "png"
+
+
+def asset_path(name: str) -> Path:
+    """Return the path of a bundled image asset, e.g. ``asset_path("plane.png")``."""
+    return ASSET_DIR / name
 
 TRANSPARENT = 0
 OPAQUE = 255
@@ -52,7 +60,7 @@ class FlatRenderer(EnvRenderer):
         self.out = None
         self.fourcc = None
         self.frame_size = None
-        self.window: pgl.window.Window = None  # If window is not open this should be None
+        self.window = None  # pyglet window; None while no window is open
         self.close_requested = False  # user has clicked
 
         self.lower_left_coord = None
@@ -125,6 +133,8 @@ class FlatRenderer(EnvRenderer):
 
         pil_img = self.render_to_image()
 
+        import pyglet as pgl
+
         # convert our PIL image to pyglet:
         bytes_image = pil_img.tobytes()
         pgl_image = pgl.image.ImageData(pil_img.width, pil_img.height,
@@ -134,11 +144,15 @@ class FlatRenderer(EnvRenderer):
         pgl_image.blit(0, 0)
 
     def _open_window(self):
+        # pyglet is only needed for on-screen rendering; importing it lazily keeps
+        # headless runs and image rendering independent of a display.
+        import pyglet as pgl
+
         # Can't have None or 0 value for WidthPx or HeightPx
         self._update_size_in_pixels()
         self.window = pgl.window.Window(width=self.widthPx, height=self.heightPx, caption="Airlift", resizable=True,
                                         vsync=False)
-        icon = pgl.image.load(ROOT_DIR + "/airlift/envs/png/plane.png")
+        icon = pgl.image.load(str(asset_path("plane.png")))
         self.window.set_icon(icon)
 
         @self.window.event
@@ -271,23 +285,23 @@ class FlatRenderer(EnvRenderer):
                 (0, 0)
             )
 
-        self.pil_airplane = Image.open(ROOT_DIR + "/airlift/envs/png/plane.png").resize(
+        self.pil_airplane = Image.open(asset_path("plane.png")).resize(
             self._vector_to_pixel((self.airplane_length, self.airplane_length)))
 
         # Regular box icon
-        self.pil_img_cargo_at_airport = Image.open(ROOT_DIR + "/airlift/envs/png/box.png").resize(
+        self.pil_img_cargo_at_airport = Image.open(asset_path("box.png")).resize(
             self._vector_to_pixel((self.cargo_length, self.cargo_length)))
 
         # Late delivery icon
-        self.pil_img_cargo_at_airport_late = Image.open(ROOT_DIR + "/airlift/envs/png/yellow_late.png").resize(
+        self.pil_img_cargo_at_airport_late = Image.open(asset_path("yellow_late.png")).resize(
             self._vector_to_pixel((self.cargo_length, self.cargo_length)))
 
         # Missed delivery icon
-        self.pil_img_cargo_at_airport_missed = Image.open(ROOT_DIR + "/airlift/envs/png/red_missed.png").resize(
+        self.pil_img_cargo_at_airport_missed = Image.open(asset_path("red_missed.png")).resize(
             self._vector_to_pixel((self.cargo_length, self.cargo_length)))
 
         # Delivered on time icon
-        self.pil_img_cargo_at_airport_delivered = Image.open(ROOT_DIR + "/airlift/envs/png/green_delivered.png").resize(
+        self.pil_img_cargo_at_airport_delivered = Image.open(asset_path("green_delivered.png")).resize(
             self._vector_to_pixel((self.cargo_length, self.cargo_length)))
         self._initialized = True
 
@@ -352,7 +366,8 @@ class FlatRenderer(EnvRenderer):
                      xy[1] + 1 / 2 * length[1])
         bottom_left = (xy[0] - 1 / 2 * length[0],
                        xy[1] - 1 / 2 * length[1])
-        draw.rectangle(top_right + bottom_left, outline=color, width=width)
+        # Pillow requires (x0, y0, x1, y1) with x1 >= x0 and y1 >= y0.
+        draw.rectangle(bottom_left + top_right, outline=color, width=width)
 
     def _place_routes(self, layer):
 
@@ -448,6 +463,8 @@ class FlatRenderer(EnvRenderer):
             The lines below are typical of Pyglet examples.
             Manually resizing the window is still very clunky.
         """
+        import pyglet as pgl
+
         pgl.clock.tick()
         if self.is_window_open():
             self.window.switch_to()

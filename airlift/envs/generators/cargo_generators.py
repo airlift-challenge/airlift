@@ -45,7 +45,7 @@ class CargoGenerator:
         Generates a random weight for a cargo.
         """
         if self.max_weight > 1:
-            return self._np_random.randint(1, self.max_weight)
+            return self._np_random.integers(1, self.max_weight, dtype=int)  # same draw as gym's deprecated randint
         else:
             return 1
 
@@ -85,7 +85,7 @@ class StaticCargoGenerator(CargoGenerator):
         cargo_list = []
         for i in range(self.num_initial_tasks):
             if self.max_stagger_steps != 0:
-                stagger_duration = self._np_random.randint(0, self.max_stagger_steps)
+                stagger_duration = self._np_random.integers(0, self.max_stagger_steps, dtype=int)  # same draw as gym's deprecated randint
             else:
                 stagger_duration = self.max_stagger_steps
             cargo_list.append(self.generate_cargo_order(i, self.routemap.drop_off_airports, self.routemap.pick_up_airports, time_available=stagger_duration))

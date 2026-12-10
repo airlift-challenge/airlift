@@ -18,10 +18,11 @@ from airlift.utils.seeds import generate_seed
 
 class RouteGenerator:
     def __init__(self,
-                 malfunction_generator,
+                 malfunction_generator=None,
                  route_ratio=None,
                  poisson_lambda=0.0):  # Ratio of edges to nodes (roughly sets degree of the nodes)
-        self.malfunction_generator = malfunction_generator
+        # A fresh generator per route generator: malfunction generators carry RNG state.
+        self.malfunction_generator = malfunction_generator if malfunction_generator is not None else NoEventIntervalGen()
         self.route_ratio: int = route_ratio
         self.poisson_lambda = poisson_lambda
 
@@ -122,7 +123,7 @@ class RouteGenerator:
 
 class RouteByDistanceGenerator(RouteGenerator):
     def __init__(self,
-                 malfunction_generator=NoEventIntervalGen(),
+                 malfunction_generator=None,
                  route_ratio=None, poisson_lambda=0.0,
                  ):
         super().__init__(malfunction_generator, route_ratio, poisson_lambda=poisson_lambda)
@@ -154,7 +155,7 @@ class RouteByDistanceGenerator(RouteGenerator):
 # Plane id 1 is the small short-haul plane
 class LimitedDropoffEntryRouteGenerator(RouteGenerator):
     def __init__(self,
-                 malfunction_generator=NoEventIntervalGen(),
+                 malfunction_generator=None,
                  route_ratio=None,
                  drop_off_fraction_reachable=0,
                  pick_up_fraction_reachable=0,

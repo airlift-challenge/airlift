@@ -1,5 +1,6 @@
 import gym
 import numpy as np
+import pytest
 
 from airlift.envs.generators.cargo_generators import StaticCargoGenerator
 from airlift.tests.util import generate_environment
@@ -7,6 +8,12 @@ from gym import logger
 
 logger.set_level(logger.WARN)
 
+# The route map is exposed as an airlift.envs.spaces.DiGraph, whose flatdim/flatten
+# are deliberately unimplemented upstream (they raise NotImplementedError), so the
+# whole observation cannot be flattened yet. strict=True makes this test fail loudly
+# once flattening is implemented, so the marker cannot silently go stale.
+@pytest.mark.xfail(raises=NotImplementedError, strict=True,
+                   reason="DiGraph space flattening is not implemented")
 def test_global_state_flatten(render):
     env = generate_environment(num_of_airports=3, num_of_agents=1, cargo_generator=StaticCargoGenerator(1))
     obs = env.reset(seed=546435)
@@ -26,6 +33,12 @@ def test_global_state_flatten(render):
     # assert isinstance(unflat_state, Space)
 
 
+# The route map is exposed as an airlift.envs.spaces.DiGraph, whose flatdim/flatten
+# are deliberately unimplemented upstream (they raise NotImplementedError), so the
+# whole observation cannot be flattened yet. strict=True makes this test fail loudly
+# once flattening is implemented, so the marker cannot silently go stale.
+@pytest.mark.xfail(raises=NotImplementedError, strict=True,
+                   reason="DiGraph space flattening is not implemented")
 def test_agent_obs_flatten(render):
     env = generate_environment(num_of_airports=3, num_of_agents=1, cargo_generator=StaticCargoGenerator(1)) # 1 task
     obs = env.reset(seed=546435)

@@ -1,41 +1,202 @@
-# ✈️ Airlift Challenge Simulator
+# ✈️ Airlift Simulator
 
-This simulation environment is part of the Airlift Challenge, a competition in which participants must design agents that can plan and execute an airlift operation.
-Quick decision-making is needed to rapidly adjust plans in the face of disruptions along the delivery routes.
-The decision-maker will also need to incorporate new cargo delivery requests that appear during the episode.
-The primary objective is to meet the specified deadlines, with a secondary goal of minimizing cost.
-Solutions can incorporate machine learning, optimization, path planning heuristics, or any other technique.
+Airlift is a multi-agent simulation of an airlift operation. A fleet of planes must
+pick up cargo and deliver it before its deadlines, while airports have limited
+processing capacity, routes are disrupted at random, and new delivery requests
+arrive during the episode. The primary objective is to meet deadlines; the
+secondary objective is to keep flight cost low. Policies can use machine learning,
+optimization, path-planning heuristics or anything else.
 
-## Getting started
-* To write your own solution: download the [Starter Kit](https://github.com/airlift-challenge/airlift-starter-kit) and follow the instructions in the README
-* For more information about the competition and simulator: [Documentation](https://airlift-challenge.github.io/)
-* For submissions and to participate in the discussion board: see the competition platform on [CodaLab](https://codalab.lisn.upsaclay.fr/competitions/0000)
+The simulator was built for the Airlift Challenge competition and is maintained
+here as a research toolkit. Its agent interface is a PettingZoo `ParallelEnv`
+(gym 0.23 spaces).
 
-## Installing with pip
-The `airlift-challenge` simulator package is designed to work with Python version 3.9.
-You can install the latest version of the package directly from this repo by running the following command:
-```console
-$ pip install git+https://github.com/airlift-challenge/airlift
-```
+* Concepts, observation and action reference: [documentation](https://airlift-challenge.github.io/)
+* Template for writing a solution: [starter kit](https://github.com/airlift-challenge/airlift-starter-kit)
 
-For debugging purposes, you can also install the package from source:
+## Supported platforms
+
+| | Supported and tested |
+|---|---|
+| Python | 3.10, 3.11, 3.12, 3.13 |
+| Operating systems | Linux and Windows (tested); macOS (in the CI matrix, not yet run) |
+| Agent API | gym 0.23.1 and PettingZoo 1.18.1, pinned exactly |
+
+Python 3.14 is not supported yet: saving an environment fails there (see
+[docs/VALIDATION.md](docs/VALIDATION.md)). The simulator keeps its original gym and
+PettingZoo APIs so that existing policies and published results stay comparable; a
+Gymnasium migration is planned separately ([docs/ROADMAP.md](docs/ROADMAP.md)).
+
+## Installation
+
 ```console
 $ git clone https://github.com/airlift-challenge/airlift
 $ cd airlift
-$ pip install -e .
+$ python -m pip install .
 ```
 
-## Demo
-Run the demo to test that the installation works and view a simple scenario:
+The `noise` dependency (Perlin-noise maps) is compiled from source during
+installation, so a C compiler is required: build-essential on Linux, the Xcode
+command-line tools on macOS, or Microsoft C++ Build Tools on Windows.
+
+Optional extras:
+
+| Extra | Installs | Needed for |
+|---|---|---|
+| `remote` | redis, msgpack, msgpack-numpy | The Redis-based remote evaluation client and service |
+| `video` | opencv-python | `FlatRenderer.render_to_video` |
+| `dev` | pytest, build, fakeredis, and the `remote` extra | Running the test suite and building packages |
+
+For development, use an editable install with the dev extra:
+`python -m pip install -e ".[dev]"`.
+
+## Run the demo
+
+Run a seeded episode without a window and print a JSON result:
+
 ```console
-$ airlift-demo
+$ airlift-demo --headless
 ```
 
-## Unit tests
-To run the full test suite execute the following command from within the airlift source code folder:
+The demo scenario has 30 airports, two plane types, ten planes, route disruptions
+and 50 cargo deliveries. With the default seeds, the ShortestPath baseline completes
+it in 3606 steps, delivering all 50 items on time, in about five seconds on a
+laptop. A summary line goes to stderr and the JSON document to stdout (or to a
+file, with `--output result.json`). The JSON contains:
+
+* `status`: why the run stopped:
+  * `completed`: every cargo item was delivered or missed its hard deadline, and
+    no more cargo will be generated.
+  * `truncated`: the scenario's step limit (`max_cycles`, 5000 for the demo) was
+    reached with cargo still unresolved.
+  * `step_limit`: your `--max-steps` budget ran out first. The episode is
+    unfinished and the metrics are partial.
+  * `window_closed`, `interrupted`: the visual run was closed, or Ctrl+C was pressed.
+* `cargo`: delivered on time, delivered late, missed, and pending counts.
+* `metrics`: the environment's metrics, including `score` (lower is better),
+  `total_cost`, `missed_deliveries` and `total_lateness`.
+* `scenario`, `seeds`, `policy`, `versions` (airlift, Python, platform and key
+  dependencies) and `timing`.
+
+Useful options: `--env-seed`, `--solution-seed`, `--policy random`,
+`--max-steps N`, and `--require-complete`, which exits with code 3 unless the
+status is `completed`. Run `airlift-demo --help` for the full list.
+
+Without `--headless`, the demo draws the episode in a window. Close the window to
+stop. On a machine without a display, the visual demo stops with an error that
+suggests `--headless`.
+
+## Write a policy
+
+A policy subclasses `airlift.solutions.Solution` and returns one action per plane.
+[`examples/greedy_courier.py`](examples/greedy_courier.py) is a complete, runnable
+example (about 100 lines). Each plane claims the cheapest cargo it can reach, flies
+to it, loads it, flies it to its destination over the routes that are currently
+open, and unloads it:
+
 ```console
-pytest tests
+$ python examples/greedy_courier.py --env-seed 1 --solution-seed 2
+$ python examples/greedy_courier.py --policy shortest-path   # compare with a baseline
 ```
+
+The core of such a policy:
+
+```python
+from airlift.envs import PlaneState
+from airlift.envs.airlift_env import ActionHelper, ObservationHelper
+from airlift.solutions import Solution
+
+
+class MyPolicy(Solution):
+    def policies(self, obs, dones, infos=None):
+        state = self.get_state(obs)       # global state: route maps, active cargo, ...
+        actions = {}
+        for agent, agent_obs in obs.items():
+            if dones[agent] or agent_obs["state"] == PlaneState.MOVING \
+                    or not ObservationHelper.needs_orders(agent_obs):
+                actions[agent] = None     # keep the current orders
+                continue
+            # Choose with ActionHelper.load_action / unload_action / takeoff_action
+            actions[agent] = ActionHelper.noop_action()
+        return actions
+```
+
+To evaluate any policy on any environment, use `airlift.runner.run_episode`. It
+returns the same JSON-compatible result as the demo:
+
+```python
+from airlift.runner import run_episode
+
+result = run_episode(env, MyPolicy(), env_seed=1, solution_seed=2, max_steps=None)
+print(result["status"], result["cargo"], result["metrics"]["score"])
+env.close()
+```
+
+The [documentation site](https://airlift-challenge.github.io/) describes the
+observation fields, action semantics and scoring in detail.
+
+## Reproducibility
+
+* An episode is fully determined by the scenario definition, the environment seed
+  (`env.reset(seed=...)`), the policy seed (`solution.reset(..., seed=...)`) and
+  the dependency versions. Calling `reset()` without a seed continues the
+  environment's random stream, giving a new scenario each time.
+* The result JSON records the seeds and dependency versions. Everything except
+  the `timing` section is reproducible.
+* `airlift/tests/test_golden_trajectories.py` checks a step-by-step hash of three
+  seeded episodes, recorded with the original 2023 code and dependencies. The same
+  hashes are reproduced today on Python 3.10–3.13, NumPy 1.23–2.5, and on Windows
+  and Linux. If a future dependency release changes random-number generation, this
+  test fails, which tells you that new results are not comparable with old ones.
+* `AirliftEnv.save`/`load` and the evaluator's scenario files use pickle. Only
+  load files you trust, and expect them to load only with compatible versions of
+  airlift and its dependencies.
+
+## Tests
+
+From a source checkout with the `dev` extra:
+
+```console
+$ python -m pytest airlift/tests                              # core tests: no display, no Redis
+$ python -m pytest airlift/tests --run-display -m display     # opens windows
+$ python -m pytest airlift/tests --run-redis -k remote        # remote evaluation round trip
+```
+
+The remote test starts an in-process fakeredis server unless
+`AIRLIFT_TEST_REDIS_URL` points at a real Redis server, for example
+`redis://127.0.0.1:6379/0`. That database is flushed. To test an installed
+package, run `python -m pytest --pyargs airlift.tests`. In that form, set
+`AIRLIFT_RUN_DISPLAY=1` or `AIRLIFT_RUN_REDIS=1` instead of passing the flags.
+
+Two tests are marked as expected failures: the route-map graph space cannot be
+flattened into a vector (`gym.spaces.flatten`), which upstream never implemented.
+[docs/VALIDATION.md](docs/VALIDATION.md) records the exact commands, platforms and
+results behind the claims in this README.
+
+## Remote evaluation
+
+`airlift.evaluators` contains the evaluation used by the competition: a local
+evaluator (`LocalEvaluationService`, `doeval`), and a Redis-based service and
+client (`RemoteEvaluationService`, `RemoteClient`, `doremoteeval`, which need the
+`remote` extra). The client and service exchange wire-protocol version
+`1.0`, independently of the package version. Evaluators write result files
+(`scores.txt`, CSV breakdowns) to their output directory, which defaults to the
+current directory.
+
+This development version fixes stale route observations in the remote service:
+clients now receive current route availability after each step. The previous
+service could keep sending the initial route state. The wire format remains
+compatible, but remote policy decisions and scores can change. Record both
+client and service versions when comparing runs; historical remote competition
+results have not been audited for this defect.
+
+## Known limitations
+
+* gym 0.23.1 is unmaintained and prints a deprecation notice on import (to stderr).
+  The simulator stays on it deliberately; see the roadmap.
+* The visual demo needs a desktop session with OpenGL. Use `--headless` elsewhere.
+* Results are only comparable across identical dependency versions; see
+  Reproducibility.
 
 # Credits
 The development team consists of:
@@ -46,6 +207,6 @@ The development team consists of:
 * Andre Beckus
 
 This competition and code-base was heavily influenced by the [Flatland challenge](https://gitlab.aicrowd.com/flatland/flatland/), and incorporates some structure and code fragments from this competition.
-We are grateful to the [companies and people](https://gitlab.aicrowd.com/flatland/flatland/#-credits) that created this great open source environment. 
+We are grateful to the [companies and people](https://gitlab.aicrowd.com/flatland/flatland/#-credits) that created this great open source environment.
 
 Distribution Statement A: Approved for Public Release; Distribution Unlimited: Case Number: AFRL-2023-5590, CLEARED on 03 Nov 2023

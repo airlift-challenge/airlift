@@ -30,10 +30,11 @@ class AirportGenerator:
                  pick_up_border_fraction,
                  pick_up_area_size,
                  min_land_coverage_fraction,
-                 mapgen=PlainMapGenerator()):
+                 mapgen=None):
 
         self.max_airports = max_airports
-        self._mapgen: FlatMapGenerator = mapgen
+        # A fresh map generator per airport generator: map generators carry RNG state.
+        self._mapgen: FlatMapGenerator = mapgen if mapgen is not None else PlainMapGenerator()
         self.processing_time = processing_time
         self.working_capacity = working_capacity
         self.make_drop_off_area = make_drop_off_area
@@ -161,7 +162,7 @@ class GridAirportGenerator(AirportGenerator):
                  pick_up_border_fraction=0.2,
                  pick_up_area_size=(0.25, 0.25),
                  min_land_coverage_fraction=0.7,
-                 mapgen=PlainMapGenerator(), ):
+                 mapgen=None, ):
         super().__init__(rows * columns,
                          processing_time,
                          working_capacity,
@@ -244,7 +245,7 @@ class RandomAirportGenerator(AirportGenerator):
                  pick_up_border_fraction=0.2,
                  pick_up_area_size=(0.25, 0.25),
                  min_land_coverage_fraction=0.7,
-                 mapgen=PlainMapGenerator()):
+                 mapgen=None):
         super().__init__(max_airports,
                          processing_time,
                          working_capacity,
@@ -270,7 +271,7 @@ class RandomAirportGenerator(AirportGenerator):
             self.num_pick_up_airports = 0
 
         self.aspect_ratio = aspect_ratio
-        self.mapgen = mapgen
+        self.mapgen = self._mapgen
 
     def _grid_to_coord(self, map: FlatMap, gridxy: Tuple[int, int]) -> FlatCoordinate:
         x = gridxy[0] * map.width / map.grid_size[0]
@@ -370,7 +371,7 @@ class GridAirportGenerator(AirportGenerator):
                  pick_up_border_fraction=0.2,
                  pick_up_area_size=(0.25, 0.25),
                  min_land_coverage_fraction=0.7,
-                 mapgen=PlainMapGenerator(), ):
+                 mapgen=None, ):
         super().__init__(rows * columns,
                          processing_time,
                          working_capacity,
@@ -432,7 +433,7 @@ class HardcodedAirportGenerator(AirportGenerator):
                  width: float = 1,
                  drop_off_area=None,
                  pick_up_area=None,
-                 mapgen=PlainMapGenerator()):
+                 mapgen=None):
         super().__init__(len(airports),
                          None,
                          None,

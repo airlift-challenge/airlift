@@ -119,7 +119,7 @@ class AirliftEnv(ParallelEnv):
                  world_generator=None,
                  pickuponly=False,
                  verbose=False,
-                 renderer=FlatRenderer()):
+                 renderer=None):
 
         super().__init__()
         self.renderer: EnvRenderer = None
@@ -145,7 +145,8 @@ class AirliftEnv(ParallelEnv):
 
         self.cargo_by_id: Dict[CargoID, Cargo] = None
 
-        self.renderer = renderer
+        # A renderer holds the episode it draws, so each environment needs its own.
+        self.renderer = renderer if renderer is not None else FlatRenderer()
 
         # For petting zoo
         self.possible_agents: List[AgentID] = ['a_' + str(i) for i in range(world_generator.num_agents)]

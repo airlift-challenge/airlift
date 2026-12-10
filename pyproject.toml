@@ -1,0 +1,96 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "airlift-challenge"
+dynamic = ["version"]
+description = "Airlift simulator: multi-agent cargo planning under deadlines, airport capacity limits and route disruptions"
+readme = "README.md"
+license = "MIT"
+# INTENT.md explains how the license applies to U.S. Government contributions.
+license-files = ["LICENSE", "INTENT.md"]
+authors = [
+    { name = "ccafeccafe" },
+    { name = "Adis Delanovic" },
+    { name = "Jill Platts" },
+    { name = "Alexa Loy" },
+    { name = "Andre Beckus" },
+]
+keywords = ["airlift", "multi-agent", "simulation", "planning", "pettingzoo"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Natural Language :: English",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+# Supported range was exercised locally and is configured in CI; see docs/VALIDATION.md.
+requires-python = ">=3.10,<3.14"
+dependencies = [
+    # The simulator is written against these exact agent-facing APIs.
+    # Newer gym/PettingZoo releases change seeding, spaces and step() semantics.
+    "gym==0.23.1",
+    "pettingzoo==1.18.1",
+    # gym 0.23.1 imports distutils, which Python 3.12 removed; setuptools provides it.
+    "setuptools; python_version >= '3.12'",
+    "numpy>=1.23,<3",
+    "networkx>=2.8,<4",
+    "noise>=1.2.2",
+    "ordered-set>=4.1",
+    "pillow>=9.2",
+    # Window rendering only; imported lazily. Tested with 1.5.31 and 2.1.19.
+    "pyglet>=1.5.26,<3",
+    "matplotlib>=3.5",
+    "pandas>=1.4",
+    "joblib>=1.1",
+    "click>=8.1",
+]
+
+[project.optional-dependencies]
+# Remote (Redis-based) evaluation service and client.
+remote = [
+    "redis>=4.2.2",
+    "msgpack>=1.0.4",
+    "msgpack-numpy>=0.4.8",
+]
+# Rendering episodes to video files (FlatRenderer.render_to_video).
+video = [
+    "opencv-python>=4.6",
+]
+dev = [
+    "pytest>=7.1",
+    "build>=1.0",
+    # In-process Redis server used by the remote-evaluation integration test
+    # when no real Redis server is configured.
+    "fakeredis>=2.26",
+    "airlift-challenge[remote]",
+]
+
+[project.scripts]
+airlift-demo = "airlift.cli:demo"
+
+[project.urls]
+Homepage = "https://github.com/airlift-challenge/airlift"
+Documentation = "https://airlift-challenge.github.io/"
+Source = "https://github.com/airlift-challenge/airlift"
+
+[tool.setuptools.dynamic]
+version = { attr = "airlift.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["airlift*"]
+
+[tool.setuptools.package-data]
+"airlift.envs.png" = ["*.png"]
+
+[tool.pytest.ini_options]
+testpaths = ["airlift/tests"]
+markers = [
+    "display: opens a desktop window; skipped unless --run-display is given",
+    "redis: remote evaluation over Redis; skipped unless --run-redis is given",
+]

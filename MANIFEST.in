@@ -1,0 +1,6 @@
+# Source distribution extras (the wheel only contains the airlift package).
+include README.md CONTRIBUTIONS.md INTENT.md LICENSE requirements_dev.txt
+recursive-include examples *.py
+recursive-include docs *.md
+recursive-include scripts *.py
+recursive-include ci *.txt

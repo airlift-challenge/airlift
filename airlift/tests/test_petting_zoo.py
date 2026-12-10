@@ -71,6 +71,7 @@ def test_performance_benchmark():
 
     performance_benchmark(parallel_to_aec(createenv()))
 
+@pytest.mark.display
 def test_render():
     random.seed(3492)
     np.random.seed(3492)

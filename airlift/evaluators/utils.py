@@ -14,7 +14,6 @@ import multiprocessing
 from airlift.envs import AirliftEnv
 from airlift.solutions import doepisode
 from airlift.solutions.baselines import RandomAgent, ShortestPath
-from airlift.evaluators.client import RemoteClient
 
 
 def doeval(test_folder: Path,
@@ -59,6 +58,9 @@ def doremoteeval(test_folder: Path,
            solution: Solution,
            start_solution_seed: int=123,
            remote_port: int=6379):
+    # Imported here so that local evaluation does not require the 'remote' extra.
+    from airlift.evaluators.client import RemoteClient
+
     evaluator = RemoteClient(test_env_folder=str(test_folder),
                                      remote_port=remote_port)
 
