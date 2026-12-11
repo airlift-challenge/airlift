@@ -73,6 +73,17 @@ def test_resize_is_applied_at_the_next_frame(monkeypatch):
     assert renderer._pending_size is None
 
 
+def test_closing_the_window_forgets_its_last_frame_and_pending_size():
+    env = _env()
+    renderer = env.renderer
+    renderer.window = _StubWindow()
+    renderer._last_frame = object()
+    renderer._pending_size = (10, 10)
+    env.close()
+    assert not renderer.is_window_open()
+    assert renderer._last_frame is None and renderer._pending_size is None
+
+
 @pytest.mark.display
 def test_window_events_render_one_frame_per_step(monkeypatch):
     env = _env()

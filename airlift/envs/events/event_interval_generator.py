@@ -19,6 +19,9 @@ class EventIntervalGenerator:
 
     def seed(self, seed=None):
         self._np_random, seed = seeding.np_random(seed)
+        # Draws cached from the previous generator must not survive re-seeding: up to 1.1.0.dev2 they did,
+        # so reset(seed=s) on a reused environment produced different disruptions from a fresh one.
+        self._randcache = []
 
     def generate(self) -> EventInterval:
         """

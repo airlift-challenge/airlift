@@ -162,6 +162,16 @@ next milestone, from that document: action-mask and macro-action wrappers, expos
 hidden per-plane and per-airport state, an event-driven stepping wrapper, a graph
 encoding design, and `Box` bounds for times and weights (major version).
 
+### RL readiness (2026-12-10): implemented, awaiting review
+
+[RL-INTERFACE.md](RL-INTERFACE.md) defines the opt-in centralised Gymnasium adapter
+(`airlift.rl`, extra `rl`) and lists the native fixes found on the way (reseeding a reused
+environment, space bounds, sparse plane-type IDs, spaces of loaded finished environments);
+evidence in [RL-VALIDATION.md](RL-VALIDATION.md). Open: event-driven stepping with an
+elapsed-time discount contract, a sparse graph encoding for large maps, per-plane
+(decentralised) interfaces, and the PettingZoo/Gymnasium migration that would make plain
+`pip` work on Python 3.11+.
+
 ## Milestone 3: accessible research platform
 
 - Add tutorials for custom policies, scenario generation, and experiment analysis.

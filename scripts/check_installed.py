@@ -10,7 +10,8 @@ It checks that the package and its image assets load from the installation,
 renders a frame without a window, runs the ``airlift-demo`` console script
 headless (bounded, full, and repeated for determinism), and runs the
 ``airlift-benchmark`` smoke preset twice from its bundled configuration, comparing
-the deterministic results. Exits non-zero on failure.
+the deterministic results. With the ``rl`` extra installed it also runs Gymnasium's
+checker and a repeated seeded episode through ``airlift.rl``. Exits non-zero on failure.
 """
 import json
 import pathlib
@@ -45,6 +46,41 @@ def benchmark(*args):
 
 def without_timing(result):
     return {k: v for k, v in result.items() if k != "timing"}
+
+
+def check_rl_adapter(package_dir):
+    """With the ``rl`` extra installed, run Gymnasium's checker and a seeded episode through the adapter."""
+    try:
+        import gymnasium  # noqa: F401
+    except ImportError:
+        return "gymnasium not installed (rl extra); skipped"
+    import warnings
+    import numpy as np
+    import airlift.rl
+    from gymnasium.utils.env_checker import check_env
+    from airlift.tests.util import generate_environment
+    assert pathlib.Path(airlift.rl.__file__).resolve().is_relative_to(package_dir)
+
+    def episode():
+        env = airlift.rl.AirliftGymnasiumEnv(generate_environment(num_of_agents=2, num_of_airports=5,
+                                                                  max_cycles=200))
+        obs, _ = env.reset(seed=5)
+        env.action_space.seed(5)
+        rewards = []
+        while True:
+            obs, reward, terminated, truncated, _ = env.step(env.action_space.sample())
+            assert env.observation_space.contains(obs)
+            rewards.append(reward)
+            if terminated or truncated:
+                return rewards, terminated
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        check_env(airlift.rl.AirliftGymnasiumEnv(generate_environment(num_of_agents=2)), skip_render_check=True)
+    first, terminated = episode()
+    assert episode() == (first, terminated), "repeated adapter episode differed"
+    return {"check_env": "passed", "steps": len(first), "terminated": terminated,
+            "return": float(np.sum(first)), "observation_version": airlift.rl.OBSERVATION_VERSION}
 
 
 def main():
@@ -98,12 +134,15 @@ def main():
     except ImportError:
         remote_extra = False
 
+    rl_adapter = check_rl_adapter(package_dir)
+
     print(json.dumps({
         "package_dir": str(package_dir),
         "version": airlift.__version__,
         "python": sys.version.split()[0],
         "numpy": metadata.version("numpy"),
         "remote_extra_installed": remote_extra,
+        "rl_adapter": rl_adapter,
         "assets_checked": len(ASSETS),
         "bounded_run": {"status": bounded["status"], "steps": bounded["steps"]},
         "full_run": {"status": full["status"], "steps": full["steps"], "cargo": full["cargo"],

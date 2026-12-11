@@ -1,3 +1,4 @@
+import copy
 import functools
 import numbers
 import operator
@@ -182,6 +183,11 @@ class AirliftEnv(ParallelEnv):
 
         # Not required for ParallelEnv, but including it for convenience
         self.rewards = {}
+        # Decomposition of the last step's rewards (added in 1.1.0.dev3, read-only for callers):
+        # "cargo_penalty" is the shared cargo penalty charged to *every* live agent, and
+        # "movement_penalty" maps each moving agent to its own movement penalty. For every live
+        # agent i: rewards[i] == -(cargo_penalty + movement_penalty.get(i, 0)).
+        self.reward_components = {"cargo_penalty": 0, "movement_penalty": {}}
         self.dones: Dict[AgentID, bool] = None
         self.info = None
         self.next_actions = None
@@ -244,6 +250,7 @@ class AirliftEnv(ParallelEnv):
 
         # Not required for ParallelEnv, but including it for convenience
         self.clear_rewards_dict()
+        self.reward_components = {"cargo_penalty": 0, "movement_penalty": {}}
         self.total_rewards = {i_agent: 0 for i_agent in self.agents}
         self.dones = {a: False for a in self.agents}
         self.info = {a: {"warnings": []} for a in self.agents}
@@ -345,6 +352,7 @@ class AirliftEnv(ParallelEnv):
         if all(self.dones.values()):
             EnvLogger.warn_step_after_done()
             self.clear_rewards_dict()
+            self.reward_components = {"cargo_penalty": 0, "movement_penalty": {}}
             return self.observe(), self.rewards, self.dones, self.info
 
         if TEST_MODE:
@@ -353,6 +361,7 @@ class AirliftEnv(ParallelEnv):
                 logger.warn("Invalid action(s) given")
 
         self.clear_rewards_dict()
+        self.reward_components = {"cargo_penalty": 0, "movement_penalty": {}}
         self._elapsed_steps += 1
 
         # Check route malfunctions
@@ -392,6 +401,7 @@ class AirliftEnv(ParallelEnv):
                     self.routemap.get_flight_time(agent.previous_airport,
                                                   agent.destination_airport, agent.plane_type), 5))
                 self.rewards[i] -= self.REWARD_MOVEMENT_PENALTY * cost_per_step
+                self.reward_components["movement_penalty"][i] = self.REWARD_MOVEMENT_PENALTY * cost_per_step
 
         self.mark_cargo_delivered()
 
@@ -399,6 +409,7 @@ class AirliftEnv(ParallelEnv):
         for cargo in self.cargo:
             penalty = self._cargo_penalty(cargo)
             if penalty:
+                self.reward_components["cargo_penalty"] += penalty
                 for i in self.agents:
                     self.rewards[i] -= penalty
 
@@ -723,20 +734,27 @@ class AirliftEnv(ParallelEnv):
             bound = self.world_generator.max_cargo_per_episode
         return max(bound, 1)
 
+    @property
+    def _plane_type_id_bound(self):
+        # Exclusive bound on plane type IDs. IDs need not be 0..n-1: Discrete(len(plane_types)) rejected
+        # e.g. a single PlaneType(id=3) before 1.1.0.dev3.
+        return max(pt.id for pt in self.world_generator.plane_types) + 1
+
     def _agent_space(self):
         return gym.spaces.Dict({
             "state": gym.spaces.Discrete(max(s.value for s in PlaneState) + 1),
             "current_airport": gym.spaces.Discrete(self.world_generator.max_airports + 1),
             "cargo_onboard": airliftspaces.List(Discrete(self._largest_cargo_id),
                                                 self.max_cargo_on_airplane),
-            "current_weight": Discrete(10000),
-            "plane_type": gym.spaces.Discrete(len(self.world_generator.plane_types)),
-            "max_weight": Discrete(10000),
+            # Weights may be floats and are not bounded by the simulator (Discrete(10000) before 1.1.0.dev3).
+            "current_weight": airliftspaces.Number(0, np.inf),
+            "plane_type": gym.spaces.Discrete(self._plane_type_id_bound),
+            "max_weight": airliftspaces.Number(0, np.inf),
             "cargo_at_current_airport": airliftspaces.List(Discrete(self._largest_cargo_id),
                                                            self.max_cargo_on_airplane),
             "available_routes": airliftspaces.List(Discrete(self.world_generator.max_airports + 1),
                                                    self.world_generator.max_airports),
-            "next_action": self.action_space(self.agents[0]),
+            "next_action": self.action_space(self.possible_agents[0]),
             "destination": gym.spaces.Discrete(self.world_generator.max_airports + 1)
         })
 
@@ -755,20 +773,25 @@ class AirliftEnv(ParallelEnv):
                                                                            self.world_generator.max_airports + 1),
                                                                        'destination': Discrete(
                                                                            self.world_generator.max_airports + 1),
-                                                                       'weight': Discrete(10000),
-                                                                       'earliest_pickup_time': Discrete(100000),
+                                                                       # Number replaces Discrete(10000)/Discrete(100000)
+                                                                       # (1.1.0.dev3): weights can be floats, and
+                                                                       # deadlines default to 2**32 and grow with
+                                                                       # max_cycles and the deadline multipliers.
+                                                                       'weight': airliftspaces.Number(0, np.inf),
+                                                                       'earliest_pickup_time': airliftspaces.Number(0, np.inf, integer=True),
                                                                        'is_available': Discrete(2),
-                                                                       'soft_deadline': Discrete(100000),
-                                                                       'hard_deadline': Discrete(100000)
+                                                                       'soft_deadline': airliftspaces.Number(0, np.inf, integer=True),
+                                                                       'hard_deadline': airliftspaces.Number(0, np.inf, integer=True)
                                                                        })
 
-        scenario_observation = airliftspaces.NamedTuple(ScenarioObservation, {'processing_time': Discrete(1000)})
+        scenario_observation = airliftspaces.NamedTuple(ScenarioObservation, {
+            'processing_time': airliftspaces.Number(0, np.inf, integer=True)})
         return gym.spaces.Dict({
             "route_map": route_map,
             "active_cargo": airliftspaces.List(cargo_info_space, self.world_generator.max_cargo_per_episode),
             "plane_types": airliftspaces.List(
-                airliftspaces.NamedTuple(PlaneTypeObservation, {'id': Discrete(len(self.world_generator.plane_types)),
-                                                                'max_weight': Discrete(10000)}),
+                airliftspaces.NamedTuple(PlaneTypeObservation, {'id': Discrete(self._plane_type_id_bound),
+                                                                'max_weight': airliftspaces.Number(0, np.inf)}),
                 len(self.world_generator.plane_types)),
             "event_new_cargo": airliftspaces.List(cargo_info_space, self.world_generator.max_cargo_per_episode),
             "agents": gym.spaces.Dict({a: self._agent_space() for a in self.possible_agents}),
@@ -783,6 +806,89 @@ class AirliftEnv(ParallelEnv):
         if self.num_resets == 0:
             EnvLogger.error_state_before_reset()
         return self._state
+
+    def transition_state(self) -> Dict:
+        """Simulator state that affects what happens next but is not in :meth:`state` (opt-in, added in 1.1.0.dev3).
+
+        :meth:`state` omits flight progress, processing progress, airport queue order and capacity use, and
+        which plane holds cargo that is being loaded or unloaded. Together with :meth:`state` (including each
+        plane's pending orders, ``next_action``) and the scenario's fixed generator parameters, this is meant to
+        determine the *distribution* of the next state. It does not contain random-number-generator states,
+        so future cargo and disruptions remain random. Returns new plain Python objects on every call::
+
+            {"time_step": int, "max_cycles": int,
+             "agents": {agent_id: {
+                 "priority": int,                     # current queue priority
+                 "flight_steps_remaining": int|None,  # MOVING: steps until it lands (state becomes WAITING)
+                 "flight_steps_elapsed": int|None, "flight_time": int|None,
+                 "processing_steps_remaining": int|None,  # PROCESSING: steps until READY_FOR_TAKEOFF
+                 "queue_position": int|None,          # 0 = served next at its airport; None if not queued
+                 "cargo_being_loaded": [cargo ids], "cargo_being_unloaded": [cargo ids],
+                 "missed_cargo_onboard": [cargo ids], # past the hard deadline; unloaded at the next processing
+                 "done": bool}},
+             "airports": {airport_id: {"capacity": int, "processing": [agent ids], "queue": [agent ids in service order]}},
+             "cargo_generation": {"generated": int, "max_cargo": int, "will_generate_more": bool}}
+
+        Not part of the observation or state spaces, so existing policies and spaces are unchanged.
+        """
+        if self.num_resets == 0:
+            EnvLogger.error_state_before_reset()
+        ids_by_plane = {plane: a for a, plane in self._agents.items()}
+
+        airports = {}
+        queue_position = {}
+        for airport in self.routemap.airports:
+            entries = sorted(airport.agents_waiting.queue, key=lambda e: (e[0], e[1]))
+            queue = [ids_by_plane[e[2]] for e in entries]
+            for position, a in enumerate(queue):
+                queue_position[a] = position
+            airports[airport.id] = {"capacity": airport.allowed_capacity,
+                                    "processing": sorted(ids_by_plane[p] for p in airport.agents_processing),
+                                    "queue": queue}
+
+        agents = {}
+        for a, plane in self._agents.items():
+            moving = plane.state == PlaneState.MOVING
+            processing = plane.state == PlaneState.PROCESSING
+            agents[a] = {
+                "priority": plane.priority,
+                "flight_steps_remaining": plane.total_flight_time + 1 - plane.elapsed_flight_time if moving else None,
+                "flight_steps_elapsed": plane.elapsed_flight_time if moving else None,
+                "flight_time": plane.total_flight_time if moving else None,
+                "processing_steps_remaining": plane.processing_time_left + 1 if processing else None,
+                "queue_position": queue_position.get(a),
+                "cargo_being_loaded": sorted(c.id for c in plane.cargo_being_loaded),
+                "cargo_being_unloaded": sorted(c.id for c in plane.cargo_being_unloaded),
+                "missed_cargo_onboard": sorted(c.id for c in plane.cargo if self.cargo_missed(c)),
+                "done": bool(self.dones.get(a, False)),
+            }
+
+        generator = self.world_generator.cargo_generator
+        return {"time_step": self._elapsed_steps,
+                "max_cycles": self.max_cycles,
+                "agents": agents,
+                "airports": airports,
+                "cargo_generation": {"generated": generator.current_cargo_count,
+                                     "max_cargo": generator.max_cargo_per_episode,
+                                     "will_generate_more": bool(generator.will_generate_more_cargo())}}
+
+    def episode_end_reason(self) -> Optional[str]:
+        """Why the episode ended: ``None`` while any agent is live, otherwise
+
+        * ``"completed"``: all cargo is delivered or missed and no more will be generated (a terminal state);
+        * ``"pickup_complete"``: the ``pickuponly`` goal was reached;
+        * ``"truncated"``: ``max_cycles`` was reached first (a time limit, not a terminal state).
+
+        ``dones`` merges these (PettingZoo 1.18 API). Completion takes precedence when both happen at the
+        same step, as in :func:`airlift.runner.run_episode`.
+        """
+        if self.num_resets == 0 or not all(self.dones.values()):
+            return None
+        if all(self.cargo_done(c) for c in self.cargo) and                 not self.world_generator.cargo_generator.will_generate_more_cargo():
+            return "completed"
+        if self.pickuponly:
+            return "pickup_complete"
+        return "truncated"
 
     def _get_cargo_location_ids(self, cargo) -> Tuple[AirportID]:
         # Find which airport the cargo is and return that airport
@@ -814,7 +920,9 @@ class AirliftEnv(ParallelEnv):
         sp = self._agent_space()
         sp["globalstate"] = self.state_space()
 
-        return {a: sp for a in self.agents}
+        # possible_agents, not agents: the cache is built on first use, which after loading a pickled
+        # environment can be after agents have finished (self.agents is then shorter, or empty).
+        return {a: sp for a in self.possible_agents}
 
     @_cached_per_instance  # Ensures that we always return the same space (not a copy)
     def observation_space(self, agent) -> Space:
@@ -1296,6 +1404,16 @@ class ObservationHelper:
         #       For now we just ignore that cargo. This could lead to incorrect results.
         cargo_infos = [cls.get_active_cargo_info(state, c) for c in cargo_list]
         return sum(ci.weight for ci in cargo_infos if ci is not None)
+
+    @staticmethod
+    def snapshot(observation):
+        """A deep copy of an observation (or of ``env.state()``) that later steps cannot change.
+
+        Observations are rebuilt every step, except the ``route_map`` graphs, which are a live view updated in
+        place. Use this to keep observations in a replay buffer or for debugging. Graphs shared between agents'
+        observations of one step stay shared in the copy (``copy.deepcopy`` memo).
+        """
+        return copy.deepcopy(observation)
 
     @staticmethod
     def get_multidigraph(state) -> nx.MultiDiGraph():

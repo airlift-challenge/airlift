@@ -23,6 +23,8 @@ class EventGenerator:
 
     def seed(self, seed=None):
         self._np_random, seed = seeding.np_random(seed)
+        # Discard draws cached from the previous generator (kept across re-seeding up to 1.1.0.dev2).
+        self.randcache = []
 
     def generate(self) -> bool:
         if not self.randcache:

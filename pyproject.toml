@@ -17,7 +17,7 @@ authors = [
     { name = "Alexa Loy" },
     { name = "Andre Beckus" },
 ]
-keywords = ["airlift", "multi-agent", "simulation", "planning", "pettingzoo"]
+keywords = ["airlift", "multi-agent", "simulation", "planning", "pettingzoo", "reinforcement-learning", "gymnasium"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Science/Research",
@@ -58,6 +58,11 @@ remote = [
     "msgpack>=1.0.4",
     "msgpack-numpy>=0.4.8",
 ]
+# Centralised Gymnasium adapter for reinforcement learning (airlift.rl; docs/RL-INTERFACE.md).
+# Gymnasium is a separate package from the pinned gym 0.23.1 and installs alongside it.
+rl = [
+    "gymnasium>=1.0,<2",
+]
 # Rendering episodes to video files (FlatRenderer.render_to_video).
 video = [
     "opencv-python>=4.6",
@@ -69,6 +74,8 @@ dev = [
     # when no real Redis server is configured.
     "fakeredis>=2.26",
     "airlift-challenge[remote]",
+    # Lets the adapter tests run; they are skipped when Gymnasium is missing.
+    "airlift-challenge[rl]",
 ]
 
 [project.scripts]

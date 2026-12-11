@@ -45,7 +45,8 @@ Optional extras:
 |---|---|---|
 | `remote` | redis, msgpack, msgpack-numpy | The Redis-based remote evaluation client and service |
 | `video` | opencv-python | `FlatRenderer.render_to_video` |
-| `dev` | pytest, build, fakeredis, and the `remote` extra | Running the test suite and building packages |
+| `rl` | gymnasium | The opt-in Gymnasium adapter `airlift.rl` (see Reinforcement learning) |
+| `dev` | pytest, build, fakeredis, and the `remote` and `rl` extras | Running the test suite and building packages |
 
 For development, use an editable install with the dev extra:
 `python -m pip install -e ".[dev]"`.
@@ -228,6 +229,19 @@ encoding is designed; see [docs/ENVIRONMENT-AUDIT.md](docs/ENVIRONMENT-AUDIT.md)
 [docs/VALIDATION.md](docs/VALIDATION.md) and
 [docs/ENVIRONMENT-AUDIT-VALIDATION.md](docs/ENVIRONMENT-AUDIT-VALIDATION.md) record the
 exact commands, platforms and results behind the claims in this README.
+
+## Reinforcement learning (opt-in)
+
+`airlift.rl.AirliftGymnasiumEnv` (extra `rl`) wraps an `AirliftEnv` as a single-agent Gymnasium
+environment for *centralised* control: one policy orders every plane through a factored
+`MultiDiscrete` action, observes fixed-size `float32` arrays with presence masks (including the
+flight, processing and queue state the native observation omits), and receives the fleet's reward
+with the shared cargo penalty counted once. It passes Gymnasium's `check_env`, provides action masks
+for `MaskablePPO`, and separates `terminated` from `truncated`. It does not change the native
+interface. The contract, its limitations and what it rejects are in
+[docs/RL-INTERFACE.md](docs/RL-INTERFACE.md); plain `pip` installs it on Python 3.10 only (the
+PettingZoo pin, see that document). The starter kit has a short Stable-Baselines3 training and
+evaluation example.
 
 ## Remote evaluation
 

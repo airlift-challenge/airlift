@@ -28,7 +28,8 @@ or regression test (`airlift/tests/test_environment_audit.py` unless another fil
   `AirliftEnv.sample_valid_actions` now respect the weight limit by default (F20). `RandomAgent`
   opts into the legacy sampler, so its seeded trajectories and the golden results are unchanged.
 * Not fixed (documented under Remaining defects): graph-space flattening, some declared space
-  bounds, and the hidden in-flight/processing/queue state.
+  bounds, and the hidden in-flight/processing/queue state. (1.1.0.dev3 corrects the bounds and exposes
+  the hidden state through the opt-in `transition_state()`; see [RL-INTERFACE.md](RL-INTERFACE.md).)
 
 ## Severity scale
 
@@ -437,7 +438,8 @@ Information structure:
 1. **Graph-space flattening** (`test_flatten_unflatten.py`, strict xfail). Raising is deliberate: a
    fixed-size encoding requires decisions this audit should not make silently (see the design note
    below).
-2. **Declared bounds that real data can exceed.** `CargoInfo` defaults soft/hard deadlines to `2**32`
+2. *(Fixed in 1.1.0.dev3, see [RL-INTERFACE.md](RL-INTERFACE.md#native-environment-changes): these
+   fields are now `Number` spaces.)* **Declared bounds that real data can exceed.** `CargoInfo` defaults soft/hard deadlines to `2**32`
    (outside `Discrete(100000)`); generated deadlines exceed 100,000 when `max_cycles` and the
    multipliers are large; `max_weight`/`weight` are floats in some scenarios while declared
    `Discrete`; the `mal` attribute is not bounded. `observation_space.contains` reports `False` in
@@ -448,7 +450,8 @@ Information structure:
    Changing it changes generated deadlines and therefore every seeded scenario.
 4. *(Fixed by F19.)* Evaluator normalisation by zero: `LocalEvaluationService` now rejects such
    metadata at construction.
-5. **Termination signal.** `dones` merges termination and truncation (PettingZoo 1.18 API). The
+5. **Termination signal.** `dones` merges termination and truncation (PettingZoo 1.18 API);
+   1.1.0.dev3 adds `AirliftEnv.episode_end_reason()` and the Gymnasium adapter reports them separately. The
    runner distinguishes them (`completed`/`truncated`); a migration to `terminations`/`truncations`
    belongs to the planned Gymnasium/PettingZoo migration. At `max_cycles`, undelivered cargo whose
    hard deadline has not passed is "pending", not missed.

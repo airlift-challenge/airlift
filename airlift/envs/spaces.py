@@ -3,6 +3,10 @@
 * :class:`List`: a variable-length list of elements from one space, at most ``maxsize`` long.
 * :class:`NamedTuple`: a :class:`gym.spaces.Tuple` whose values are instances of a ``typing.NamedTuple``.
 * :class:`DiGraph`: a networkx directed graph whose node IDs are integers below ``nnodes``.
+* :class:`Number`: one real (optionally integral) number in ``[low, high]``; ``high`` may be infinite.
+  Used since 1.1.0.dev3 for weights, deadlines, pickup times and processing times, which were
+  declared ``Discrete(10000)``/``Discrete(100000)``/``Discrete(1000)`` before and so rejected valid
+  values (float weights, the ``2**32`` default deadlines, long episodes).
 
 Flattening (``gym.spaces.flatdim``/``flatten``/``unflatten``) is supported for ``List`` and ``NamedTuple``.
 ``List`` pads unused entries with NaN, so its flat vectors are not members of a ``Box`` and
@@ -113,6 +117,66 @@ def _flatten_space_list(space: List):
     raise NotImplementedError(
         f"{space} flattens to a NaN-padded vector, which is not a member of any Box; "
         "flatten_space is therefore not defined. Use flatdim/flatten/unflatten.")
+
+
+class Number(Space[numbers.Real]):
+    """A single finite real number ``x`` with ``low <= x <= high`` (``high`` may be ``inf``).
+
+    ``integer=True`` also requires an integral value (``3`` and ``3.0`` are members, ``3.5`` is not).
+    Python and NumPy numbers are accepted; bools, NaN, infinities and arrays are not. Flattening gives a
+    vector of length 1 (the value as a float), and ``flatten_space`` a ``Box`` with the same bounds.
+    """
+
+    def __init__(self, low=0, high=np.inf, integer=False, seed=None):
+        if not low <= high or np.isnan(low) or np.isnan(high) or np.isinf(low):
+            raise ValueError(f"Invalid bounds [{low}, {high}] for Number")
+        self.low = low
+        self.high = high
+        self.integer = bool(integer)
+        super().__init__((), np.int64 if integer else np.float64, seed)
+
+    def contains(self, x) -> bool:
+        if isinstance(x, np.ndarray) and x.shape == ():
+            x = x.item()
+        if isinstance(x, (bool, np.bool_)) or not isinstance(x, numbers.Real):
+            return False
+        value = float(x)
+        if not np.isfinite(value) or not self.low <= value <= self.high:
+            return False
+        return not self.integer or value.is_integer()
+
+    def sample(self):
+        high = self.high if np.isfinite(self.high) else self.low + 1000
+        if self.integer:
+            return int(self.np_random.integers(int(np.ceil(self.low)), int(np.floor(high)) + 1))
+        return float(self.np_random.uniform(self.low, high))
+
+    def __eq__(self, other) -> bool:
+        return isinstance(other, Number) and (self.low, self.high, self.integer) == (other.low, other.high, other.integer)
+
+    def __repr__(self):
+        return f"Number({self.low}, {self.high}{', integer' if self.integer else ''})"
+
+
+@flatdim.register(Number)
+def _flatdim_number(space: Number) -> int:
+    return 1
+
+
+@flatten.register(Number)
+def _flatten_number(space: Number, x) -> np.ndarray:
+    return np.asarray([float(x)], dtype=np.float64)
+
+
+@unflatten.register(Number)
+def _unflatten_number(space: Number, x):
+    value = float(np.asarray(x, dtype=np.float64).reshape(-1)[0])
+    return int(value) if space.integer else value
+
+
+@flatten_space.register(Number)
+def _flatten_space_number(space: Number):
+    return gym.spaces.Box(low=float(space.low), high=float(space.high), shape=(1,), dtype=np.float64)
 
 
 class NamedTuple(gym.spaces.Tuple):

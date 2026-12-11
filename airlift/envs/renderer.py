@@ -202,6 +202,9 @@ class FlatRenderer(EnvRenderer):
         if self.is_window_open():
             self.window.close()
             self.window = None
+        # A window opened later must not repaint this window's last frame or apply its pending size.
+        self._last_frame = None
+        self._pending_size = None
 
     def set_render_options(self,
                            width_in_pixels=None,
