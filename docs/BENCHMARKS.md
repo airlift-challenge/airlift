@@ -77,7 +77,7 @@ all the way is never served; ShortestPath can do multi-leg deliveries), no
 detours to pick up extra cargo, no modelling of airport queues or future
 disruptions, and only currently idle planes are considered for new cargo. It is
 not guaranteed to beat ShortestPath, and on the development seeds it does not do
-so everywhere (see the [development report](BENCHMARK-DEVELOPMENT-REPORT.md)).
+so everywhere.
 
 ## Bundled presets
 

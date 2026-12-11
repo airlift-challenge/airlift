@@ -22,10 +22,9 @@ here as a research toolkit. Its agent interface is a PettingZoo `ParallelEnv`
 | Operating systems | Linux and Windows (tested); macOS (in the CI matrix, not yet run) |
 | Agent API | gym 0.23.1 and PettingZoo 1.18.1, pinned exactly |
 
-Python 3.14 is not supported yet: saving an environment fails there (see
-[docs/VALIDATION.md](docs/VALIDATION.md)). The simulator keeps its original gym and
+Python 3.14 is not supported yet: saving an environment fails there. The simulator keeps its original gym and
 PettingZoo APIs so that existing policies and published results stay comparable; a
-Gymnasium migration is planned separately ([docs/ROADMAP.md](docs/ROADMAP.md)).
+full native API migration is separate from the opt-in Gymnasium adapter below.
 
 ## Installation
 
@@ -108,10 +107,6 @@ needs `--allow-heldout`.
 
 * [docs/BENCHMARKS.md](docs/BENCHMARKS.md): configuration format, scenarios,
   metrics, statistics and the DeadlineAware heuristic.
-* [docs/BENCHMARK-DEVELOPMENT-REPORT.md](docs/BENCHMARK-DEVELOPMENT-REPORT.md):
-  the development-seed results. DeadlineAware is much better than ShortestPath with
-  tight deadlines; in the other four scenarios both deliver nearly everything on
-  time and differ only slightly in flight cost.
 
 ## Write a policy
 
@@ -192,9 +187,8 @@ observation fields, action semantics and scoring in detail.
 
   Observations are now new objects every step (the route-map graphs remain a live,
   read-only view), malformed actions raise `InvalidActionError` before anything changes,
-  and `globalstate["time_step"]` gives the current step. Details, the full action and
-  observation contract, and the remaining limitations:
-  [docs/ENVIRONMENT-AUDIT.md](docs/ENVIRONMENT-AUDIT.md).
+  and `globalstate["time_step"]` gives the current step. The opt-in RL adapter has its own
+  [interface contract](docs/RL-INTERFACE.md).
 
   After review: `ActionHelper.sample_valid_actions` and `AirliftEnv.sample_valid_actions`
   now respect plane weight limits (counting cargo unloaded in the same order), so their
@@ -225,10 +219,8 @@ package, run `python -m pytest --pyargs airlift.tests`. In that form, set
 
 Two tests are marked as expected failures: the route-map graph space cannot be
 flattened into a vector (`gym.spaces.flatten`). This is deliberate until a graph
-encoding is designed; see [docs/ENVIRONMENT-AUDIT.md](docs/ENVIRONMENT-AUDIT.md).
-[docs/VALIDATION.md](docs/VALIDATION.md) and
-[docs/ENVIRONMENT-AUDIT-VALIDATION.md](docs/ENVIRONMENT-AUDIT-VALIDATION.md) record the
-exact commands, platforms and results behind the claims in this README.
+encoding is designed for the native graph space. The opt-in RL adapter provides
+a separate numeric encoder.
 
 ## Reinforcement learning (opt-in)
 

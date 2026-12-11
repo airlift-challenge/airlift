@@ -2,7 +2,7 @@
 
 This document is the contract of the opt-in Gymnasium adapter `airlift.rl.AirliftGymnasiumEnv`
 (observation version `airlift-centralized-v1`) and lists the native-environment fixes made while
-checking the simulator for RL use. Evidence: [RL-VALIDATION.md](RL-VALIDATION.md).
+checking the simulator for RL use.
 
 The native interface (`AirliftEnv`, gym 0.23.1 spaces, PettingZoo 1.18.1 `ParallelEnv`) is unchanged
 for existing users apart from the fixes in [Native environment changes](#native-environment-changes).
@@ -31,8 +31,7 @@ environment: one policy observes the whole fleet and chooses an order for every 
 This is not decentralised multi-agent RL. Every plane's observation in the native environment is
 already shared global information, but this does not imply full observability of simulator state;
 see the observation limitations below. The adapter factors the joint action per plane. For independent
-per-plane learners use the native PettingZoo interface, with the caveats in
-[ENVIRONMENT-AUDIT.md](ENVIRONMENT-AUDIT.md).
+per-plane learners use the native PettingZoo interface, with its legacy spaces and shared global observations.
 
 ```python
 from airlift.rl import AirliftGymnasiumEnv
@@ -111,7 +110,7 @@ being loaded and unloaded shares a single processing indicator. Not included, by
 * airport coordinates (route time and cost carry what the dynamics use).
 
 Exact remaining disruption lengths (`mal`) are visible, as in the native observation; whether
-planners should see them is a benchmark-design question recorded in ENVIRONMENT-AUDIT.md.
+planners should see them is a benchmark-design question for users to specify explicitly.
 
 Observations and info values are new arrays at every step; changing them does not affect the
 environment, and stored observations keep their values.
@@ -137,7 +136,7 @@ interface. `keep_action()` returns all zeros and `encode_action({agent: {"destin
 batch order (several items per processing), so the adapter does not change macro-action granularity,
 with three restrictions: priority cannot be set, only items with a slot (active cargo) can be ordered,
 and orders can only be issued to planes that can take them (below). The adapter does **not** offer the
-one-item-per-decision macro actions discussed in ENVIRONMENT-AUDIT.md.
+one-item-per-decision macro actions discussed as future design options.
 
 **When a plane can take orders.** Only while `WAITING` (landed, before processing starts) or
 `READY_FOR_TAKEOFF`, and not after the episode ended. For a plane that is `MOVING` or `PROCESSING`, any
