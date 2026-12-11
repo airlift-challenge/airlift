@@ -159,7 +159,7 @@ raises `StateInvalidActionError` before the simulator changes. No reward penalty
 | `busy` | order issued to a moving/processing/finished plane | the whole order is "keep" |
 | `destination` | no route from the plane's airport to that airport for its type | destination 0 (stay); the rest of the order stands, and it still replaces the pending orders |
 | `unload` | item not on board this plane | item skipped |
-| `load` | empty slot, item not at this airport, not yet released, or heavier than the plane's limit | item skipped |
+| `load` | empty slot, item not at this airport, not yet released, heavier than the plane's limit, or its hard deadline is the current step (the order is carried out at the next step, when the item is missed; 1.1.0.dev4) | item skipped |
 | `claimed` | item in another plane's pending load order, or claimed by a lower-numbered plane this step | item skipped |
 | `capacity` | selected loads exceed the weight limit after the selected unloads | later loads (higher slots) skipped |
 
@@ -261,6 +261,16 @@ Found while checking the native environment for RL use (tests: `airlift/tests/te
 5. **Renderer** (review of `a22f778`, whose re-entry guard and deferred resize are kept): closing the
    window now also forgets its last frame and any pending resize, so a window opened later does not
    repaint a stale frame. Tested without opening a window.
+
+6. **Terminal cargo lifecycle (1.1.0.dev4, behaviour fix).** Found by the fixed 200-case policy sweep
+   (`scripts/validate_policy_episodes.py`): the simulator accepted loads of
+   delivered cargo (RandomAgent reloaded delivered items at their destination and flew them away while
+   they still counted as delivered) and of missed cargo. Such loads are now refused, and
+   `cargo_at_current_airport` lists only cargo that can be picked up. The adapter's observation layout
+   (`airlift-centralized-v1`) is unchanged; its load mask additionally excludes items whose hard deadline
+   is the current step. Delivered items could not be selected through the adapter before either (only
+   active cargo has slots), but adapter episodes can differ from 1.1.0.dev3 where a plane was ordered to
+   load an item at its deadline step. Tests: `airlift/tests/test_cargo_lifecycle.py`.
 
 Re-checked without finding a defect: the terminal step's reward (penalties of the final step are
 included before agents are removed), termination versus truncation (now exposed by

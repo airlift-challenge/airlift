@@ -14,6 +14,11 @@ class RandomAgent(Solution):
     That is deliberate. ``random_score`` in competition metadata, the golden trajectories and published
     results were all produced with this sampler, and switching to the capacity-aware sampler would change
     seeded trajectories and therefore those reference numbers.
+
+    In 1.1.0.dev4 the simulator stopped listing delivered and missed cargo in ``cargo_at_current_airport``
+    (this agent used to reload delivered cargo and fly it away). The sampler flips one coin per listed item,
+    so seeded RandomAgent trajectories from that point of an episode differ from 1.1.0.dev3 and earlier, and
+    ``random_score`` values generated with earlier versions are not reproduced (see README, Reproducibility).
     """
     def __init__(self):
         super().__init__()

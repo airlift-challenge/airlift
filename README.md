@@ -197,6 +197,33 @@ observation fields, action semantics and scoring in detail.
   are unchanged. The local evaluator now refuses `metadata.csv` rows whose
   `random_score` equals `baseline_score` or is not finite, because the normalised score
   is undefined for them.
+* `1.1.0.dev4` fixes the terminal cargo lifecycle, a simulator bug found by a fixed
+  200-case RandomAgent/ShortestPath sweep (`scripts/validate_policy_episodes.py`):
+  * Delivered cargo can no longer be loaded again. Before, a plane could pick a delivered
+    item up at its destination and fly it away while it still counted as delivered.
+    Cargo that has missed its hard deadline can no longer be loaded either; the check is
+    made when the order is carried out, so an order given at the deadline step is refused
+    at the next step with a warning. Cargo at its own destination is never loaded (this
+    also covers an item unloaded there earlier in the same step).
+  * `cargo_at_current_airport` lists only cargo that can be picked up (released, neither
+    delivered nor missed). Delivered and missed items still physically remain at their
+    airport (`Airport.cargo`) and in custody checks.
+  * Missed cargo on board is still unloaded automatically at the plane's next processing;
+    this now also applies to cargo whose hard deadline passes in the step processing starts.
+  * New helpers `Cargo.is_delivered`, `is_missed(t)`, `is_terminal(t)` and `is_loadable(t)`.
+    The RL adapter masks loads whose hard deadline passes before the order is carried out.
+
+  On the 100 development cases of the sweep, DeadlineAware results are identical and
+  ShortestPath results are identical in 95; in five tight-deadline cases a ShortestPath
+  load order carried out after the hard deadline is now refused, or missed cargo is
+  unloaded one processing earlier. Four of them differ only in the step-by-step state; in
+  the fifth the refused load left room for another item, so 5 items were missed instead
+  of 6. The ShortestPath golden hashes are unchanged. `RandomAgent` samples from
+  `cargo_at_current_airport`, so its seeded trajectories change from the first step a
+  terminal item would have been listed or cleaned up; old RandomAgent results (and
+  `random_score` values in scenario metadata generated with earlier versions) are not
+  reproduced, and some of them came from invalid episodes. Code that read delivered cargo from `cargo_at_current_airport` should use
+  `env.cargo_by_id`/`Airport.cargo` or `env.cargo_delivered`.
 * `AirliftEnv.save`/`load` and the evaluator's scenario files use pickle. Only
   load files you trust, and expect them to load only with compatible versions of
   airlift and its dependencies.

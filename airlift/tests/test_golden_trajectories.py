@@ -6,7 +6,7 @@ unchanged with this code on Python 3.12, numpy 2.5 and networkx 3.7.  Each hash
 covers, at every step: rewards, dones, active cargo, every plane's state,
 location, destination and cargo, and every route's availability/malfunction.
 
-Expected values were updated deliberately twice; see the comments on CASES.
+Expected values were updated deliberately three times; see the comments on CASES.
 
 A failure means simulation behaviour changed.  If a dependency upgrade caused it
 (for example NumPy changing a random-number algorithm), results are no longer
@@ -86,9 +86,19 @@ CASES = {
     # location, destination and cargo are unchanged at every step; only that item's
     # outcome (late delivery -> missed) and therefore rewards, missed count and score
     # differ. Upstream values: missed 5, score 53.099863162, trajectory a7786695ee148aaf.
+    #
+    # Documented behaviour change (1.1.0.dev4, terminal cargo lifecycle): delivered and
+    # missed cargo is no longer listed in cargo_at_current_airport and can no longer be
+    # loaded. The 1.1.0.dev3 episode was itself invalid: from step 186 a plane reloaded a
+    # delivered item and flew it away (it stayed "delivered"), and planes held loads of
+    # missed cargo for 284 plane-steps. RandomAgent flips one coin per listed item, so its
+    # random stream shifts at the first step a terminal item was listed (step 122); steps
+    # 1-121 are identical. The ShortestPath golden episodes never load or carry terminal
+    # cargo, so their hashes are unchanged. 1.1.0.dev3 values: missed 6, score 61.518613162, steps 1500 (truncated),
+    # trajectory 83086f36693df1f5, dynamics 8ce61ac06706680e.
     "small/random": (small_env, RandomAgent, 13, 14,
-                     {"cargo": 11, "missed": 6, "score": 61.518613162, "steps": 1500,
-                      "trajectory": "83086f36693df1f5", "dynamics": "8ce61ac06706680e"}),
+                     {"cargo": 11, "missed": 5, "score": 52.306903214, "steps": 1357,
+                      "trajectory": "64902260023d204f", "dynamics": "47af2edb8cb50e10"}),
     "demo/shortest": (create_env, ShortestPath, 325, 4594454,
                       {"cargo": 50, "missed": 0, "score": 0.691702894, "steps": 3606,
                        "trajectory": "63a7f9311b631fc5", "dynamics": "32dd062b193a4e2b"}),

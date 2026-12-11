@@ -1009,8 +1009,10 @@ class AirliftEnv(ParallelEnv):
             if agentobj.state == PlaneState.MOVING:
                 agentstate["cargo_at_current_airport"] = []
             else:
+                # Only cargo a plane may pick up: released, and neither delivered nor missed (1.1.0.dev4).
+                # Delivered and missed cargo used to be listed (and accepted by load orders) too.
                 agentstate["cargo_at_current_airport"] = [c.id for c in agentobj.current_airport.cargo
-                                                          if c.is_available(self._elapsed_steps)]
+                                                          if c.is_loadable(self._elapsed_steps)]
             agentstate["destination"] = agentobj.destination_airport.id \
                 if agentobj.destination_airport is not None else NOAIRPORT_ID
 
@@ -1117,9 +1119,9 @@ class ActionHelper:
         from ``globalstate["active_cargo"]``. Onboard cargo whose weight is not listed there frees no capacity
         (as in :meth:`is_action_valid`). Cargo to load whose weight is not listed is never loaded, because its
         fit cannot be checked; this is stricter than :meth:`is_action_valid`, which counts it as weightless.
-        In practice that is cargo that has missed its hard deadline but still waits at the airport: it is in
-        ``cargo_at_current_airport`` but no longer in ``active_cargo``. When an agent's observation has no
-        ``globalstate`` no weights are known, so no cargo is loaded.
+        Since 1.1.0.dev4 ``cargo_at_current_airport`` only lists cargo that is still active, so this only
+        happens with hand-made observations (up to 1.1.0.dev3 it also listed delivered and missed cargo).
+        When an agent's observation has no ``globalstate`` no weights are known, so no cargo is loaded.
 
         ``respect_capacity=False`` is the legacy sampler, kept so that :class:`~airlift.solutions.baselines.RandomAgent`
         and the reference results generated with it stay reproducible. It ignores the weight limit, so its

@@ -137,7 +137,11 @@ def test_fullrun(env, render):
     assert not env.observe(agent)["cargo_at_current_airport"]
 
     do_single_agent_action(env, agent, ah.unload_action(0), PlaneState.PROCESSING, PlaneState.READY_FOR_TAKEOFF, render)
-    assert env.observe(agent)["cargo_at_current_airport"] == [task.id]
+    # The delivered item stays at its destination airport. Up to 1.1.0.dev3 it was also listed in
+    # cargo_at_current_airport (and could be loaded again); it is no longer offered for pickup.
+    assert env.cargo_by_id[task.id] in env.routemap.airports_by_id[task.destination].cargo
+    assert env.cargo_delivered(env.cargo_by_id[task.id])
+    assert env.observe(agent)["cargo_at_current_airport"] == []
     assert not env.observe(agent)["cargo_onboard"]
 
     assert all(env.dones.values())

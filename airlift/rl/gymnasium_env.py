@@ -427,7 +427,10 @@ class AirliftGymnasiumEnv(gymnasium.Env):
         A, C = self.n_airports, self.n_cargo
         weights = {c.id: c.weight for c in state["active_cargo"]}
         location = {c.id: c.location for c in state["active_cargo"]}
-        available = {c.id: bool(c.is_available) for c in state["active_cargo"]}
+        # An order given now is carried out at the next step (t + 1), so cargo whose hard deadline is t can no
+        # longer be loaded: the simulator refuses loads of missed cargo (1.1.0.dev4).
+        t = state["time_step"]
+        available = {c.id: bool(c.is_available) and c.hard_deadline > t for c in state["active_cargo"]}
         claims = {}
         for n, agent in enumerate(self.agent_ids):
             for c in state["agents"][agent]["next_action"]["cargo_to_load"]:

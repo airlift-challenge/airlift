@@ -281,7 +281,7 @@ class EnvAgent:
         success = False
         next_in_queue = self.current_airport.agents_waiting.peek_at_next()
         if self.current_airport.airport_has_capacity() and self == next_in_queue:
-            self.unload_cargo(cargo_to_unload, warnings)
+            self.unload_cargo(cargo_to_unload, warnings, elapsed_time)
 
             # Test for test_loading_unload.py
             if TEST_MODE and cargo_to_unload and cargo_to_load:
@@ -329,6 +329,21 @@ class EnvAgent:
             if cargo not in self.current_airport.cargo:
                 warnings.append(
                     "Unable to load Cargo ID: " + str(cargo.id) + " is not at airport")
+            elif cargo.is_delivered:
+                # Delivered cargo stays at its destination for the rest of the episode. Up to 1.1.0.dev3 it could
+                # be loaded again and flown away while still counting as delivered.
+                warnings.append(
+                    "Unable to load Cargo ID: " + str(cargo.id) + ". The cargo has already been delivered!")
+            elif cargo.is_missed(elapsed_steps):
+                # Checked at the step the order is carried out, so an order given while the cargo was still
+                # active is refused once the hard deadline has passed.
+                warnings.append(
+                    "Unable to load Cargo ID: " + str(cargo.id) + ". The cargo has missed its hard deadline!")
+            elif self.current_airport == cargo.end_airport:
+                # Cargo unloaded at its destination earlier in this step is only marked delivered at the end of
+                # the step; another plane processing later in the same step must not take it away first.
+                warnings.append(
+                    "Unable to load Cargo ID: " + str(cargo.id) + ". The cargo is already at its destination!")
             elif cargo.earliest_pickup_time > elapsed_steps:
                 time_rem = cargo.earliest_pickup_time - elapsed_steps
                 warnings.append(
@@ -345,13 +360,16 @@ class EnvAgent:
                     warnings.append(
                         "Unable to load Cargo ID: " + str(cargo.id) + " due to exceeding allowed airplane weight limit")
 
-    def unload_cargo(self, cargo_to_unload: Collection[Cargo], warnings: List[str]):
+    def unload_cargo(self, cargo_to_unload: Collection[Cargo], warnings: List[str], elapsed_steps=None):
 
         """
         Does a check to ensure the correct cargo is being unloaded and removes the cargo from the airplane.
+        Cargo on board that has missed its hard deadline is always unloaded as well (automatic clean-up).
 
         :parameter cargo_to_unload: A list that contains the Cargo to unload
         :parameter warnings: List of warnings issued by the environment. Ex: If an action is given to an unavailable route
+        :parameter elapsed_steps: The current step. When given, cargo whose hard deadline passed at this step is
+            cleaned up too; otherwise only cargo already flagged ``missed_hardeadline`` (set at the end of a step).
 
         """
         for cargo in cargo_to_unload:
@@ -360,7 +378,8 @@ class EnvAgent:
                             .format(cargo.id, self.current_airport.id))
         for cargo in self.cargo.copy():
             cargoInUnloadList = cargo in cargo_to_unload
-            if cargo.missed_hardeadline or cargoInUnloadList:
+            missed = cargo.missed_hardeadline or (elapsed_steps is not None and cargo.is_missed(elapsed_steps))
+            if missed or cargoInUnloadList:
                 self.cargo.remove(cargo)
                 self.cargo_being_unloaded.add(cargo)
                 logger.debug("Airplane Type: " + str(self.plane_type.id) + " delivered cargo!")
