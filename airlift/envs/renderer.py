@@ -62,6 +62,9 @@ class FlatRenderer(EnvRenderer):
         self.frame_size = None
         self.window = None  # pyglet window; None while no window is open
         self.close_requested = False  # user has clicked
+        self._in_window_render = False  # guards render_to_window against re-entry
+        self._pending_size = None  # window size from the last resize event, applied at the next frame
+        self._last_frame = None  # last frame drawn to the window, repainted on on_draw
 
         self.lower_left_coord = None
         self.upper_right_coord = None
@@ -129,19 +132,40 @@ class FlatRenderer(EnvRenderer):
             self.close_requested = False
             return
 
-        self._processEvents()
+        # Window events are only processed here, from the simulation loop. The event
+        # handlers below never render or process events themselves: on Windows, moving,
+        # resizing or clicking the window sends paint/resize messages while events are
+        # being dispatched, and rendering from inside a handler re-entered this method
+        # recursively until the window froze and memory kept growing.
+        if self._in_window_render:
+            return
+        self._in_window_render = True
+        try:
+            self._processEvents()
+            if self.close_requested or not self.is_window_open():
+                return
+            if self._pending_size is not None:
+                self.widthPx, self.heightPx = self._pending_size
+                self._pending_size = None
+                self._initialized = False  # rebuild the background and icons at the new size
+            self._last_frame = self._to_pyglet_image(self.render_to_image())
+            self._draw_last_frame()
+        finally:
+            self._in_window_render = False
 
-        pil_img = self.render_to_image()
-
+    @staticmethod
+    def _to_pyglet_image(pil_img):
         import pyglet as pgl
+        return pgl.image.ImageData(pil_img.width, pil_img.height, 'RGBA',
+                                   pil_img.tobytes(), pitch=-pil_img.width * 4)
 
-        # convert our PIL image to pyglet:
-        bytes_image = pil_img.tobytes()
-        pgl_image = pgl.image.ImageData(pil_img.width, pil_img.height,
-                                        'RGBA',
-                                        bytes_image, pitch=-pil_img.width * 4)
-
-        pgl_image.blit(0, 0)
+    def _draw_last_frame(self):
+        if self._last_frame is None or not self.is_window_open():
+            return
+        self.window.switch_to()
+        self.window.clear()
+        self._last_frame.blit(0, 0)
+        self.window.flip()
 
     def _open_window(self):
         # pyglet is only needed for on-screen rendering; importing it lazily keeps
@@ -157,16 +181,15 @@ class FlatRenderer(EnvRenderer):
 
         @self.window.event
         def on_draw():
-            self.window.clear()
-            self.render_to_window()
+            # Repaint the last frame only; the next simulation step draws a new one.
+            self._draw_last_frame()
 
         @self.window.event
         def on_resize(width, height):
-            self.widthPx = width
-            self.heightPx = height
-            self._initialize()
-            self.render_to_window()
-            self.window.dispatch_event("on_draw")
+            # Applied at the next frame. A minimised window reports a zero size.
+            if width > 0 and height > 0:
+                self._pending_size = (width, height)
+            # Returning None lets pyglet's default handler update the viewport.
 
         @self.window.event
         def on_close():
@@ -469,5 +492,4 @@ class FlatRenderer(EnvRenderer):
         if self.is_window_open():
             self.window.switch_to()
             self.window.dispatch_events()
-            self.window.flip()
         # print(" events done")
