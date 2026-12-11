@@ -65,6 +65,57 @@ def courier_env(**kwargs):
     return handmade_environment(2, [(1, 2, 2)], [(0, 1, 2, 1, 50, 100)], planes=[(1, 0)], **kwargs)
 
 
+@pytest.mark.parametrize("option", ["max_cargo_slots", "max_airport_slots"])
+@pytest.mark.parametrize("value", [0, False])
+def test_explicit_invalid_slot_counts_are_rejected(option, value):
+    with pytest.raises(ValueError, match="positive integer"):
+        AirliftGymnasiumEnv(courier_env(), **{option: value})
+
+
+def test_failed_reset_requires_a_successful_reset_before_stepping(monkeypatch):
+    env = AirliftGymnasiumEnv(courier_env())
+    env.reset(seed=1)
+    original = env.airlift_env.reset
+    def fail(**kwargs):
+        raise RuntimeError("failed reset")
+    monkeypatch.setattr(env.airlift_env, "reset", fail)
+    with pytest.raises(RuntimeError, match="failed reset"):
+        env.reset(seed=2)
+    with pytest.raises(RuntimeError, match="reset"):
+        env.step(env.keep_action())
+    with pytest.raises(RuntimeError, match="reset"):
+        env.action_masks()
+    monkeypatch.setattr(env.airlift_env, "reset", original)
+    obs, _ = env.reset(seed=2)
+    assert env.observation_space.contains(obs)
+    env.close()
+
+
+def test_encoding_failure_after_step_requires_reset(monkeypatch):
+    env = AirliftGymnasiumEnv(courier_env())
+    env.reset(seed=1)
+    def fail():
+        raise AdapterOverflowError("encoding failed")
+    monkeypatch.setattr(env, "_observe", fail)
+    with pytest.raises(AdapterOverflowError):
+        env.step(env.keep_action())
+    with pytest.raises(RuntimeError, match="reset"):
+        env.step(env.keep_action())
+    with pytest.raises(RuntimeError, match="reset"):
+        env.action_masks()
+    env.close()
+
+
+def test_cargo_at_its_declared_bound_survives_float32_encoding():
+    native = handmade_environment(2, [(1, 2, 2)], [(0, 1, 2, 5, 50, 100)],
+                                   planes=[(1, 0)], plane_types=[PlaneType(0, max_weight=6)])
+    env = AirliftGymnasiumEnv(native)
+    obs, _ = env.reset(seed=1)
+    assert env.observation_space.contains(obs)
+    assert obs["cargo_scalars"][0, 0] == np.float32(5 / 6)
+    env.close()
+
+
 def masked_sample(env, rng):
     """A random action using only values that action_masks() allows."""
     mask, action, start = env.action_masks(), [], 0

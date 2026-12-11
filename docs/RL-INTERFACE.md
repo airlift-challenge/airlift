@@ -29,8 +29,8 @@ record); the adapter's tests also ran on 3.12 in a uv-managed environment.
 `AirliftGymnasiumEnv(env)` turns one `AirliftEnv` into a **single-agent, centralised** Gymnasium
 environment: one policy observes the whole fleet and chooses an order for every plane at every step.
 This is not decentralised multi-agent RL. Every plane's observation in the native environment is
-already the full global state, so there is no partial observability to model; the multi-agent aspect is
-only the decomposition of the joint action, which the adapter factors per plane. For independent
+already shared global information, but this does not imply full observability of simulator state;
+see the observation limitations below. The adapter factors the joint action per plane. For independent
 per-plane learners use the native PettingZoo interface, with the caveats in
 [ENVIRONMENT-AUDIT.md](ENVIRONMENT-AUDIT.md).
 
@@ -93,11 +93,13 @@ of cargo slots is the scenario's maximum number of cargo items per episode, so i
 `AdapterOverflowError`; nothing is dropped. `info["airport_slot_ids"]` and `info["cargo_slot_ids"]`
 give the IDs per slot (0 / -1 for empty slots).
 
-**Markov property (intended, with stated exceptions).** Together with the pending orders, the
+**Observability (not a guarantee of a Markov representation).** Together with the pending orders, the
 observation includes the state that the native observation lacks: flight and processing progress,
 airport queue order and capacity use, who holds cargo being loaded or unloaded, and the cargo
-generator's remaining budget. It is intended to determine the *distribution* of the next observation
-for a fixed scenario family. Not included, by design:
+generator's remaining budget. This supplies more transition-relevant information than the native
+observation, but it has not been proved sufficient to determine the distribution of every next
+observation. In particular, horizon-clipped deadlines can later become distinguishable, and cargo
+being loaded and unloaded shares a single processing indicator. Not included, by design:
 
 * random-generator states (future cargo and disruptions stay random);
 * the scenario family's fixed parameters (cargo creation rate, disruption rate and duration range,

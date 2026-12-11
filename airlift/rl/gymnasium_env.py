@@ -109,8 +109,10 @@ class AirliftGymnasiumEnv(gymnasium.Env):
         self._type_index = {pid: i for i, pid in enumerate(self.plane_type_ids)}
         self.n_planes = len(self.agent_ids)
         self.n_plane_types = len(self.plane_type_ids)
-        self.n_airports = self._positive_int(max_airport_slots or world.max_airports, "max_airport_slots")
-        self.n_cargo = self._positive_int(max_cargo_slots or max(1, world.max_cargo_per_episode), "max_cargo_slots")
+        self.n_airports = self._positive_int(world.max_airports if max_airport_slots is None else max_airport_slots,
+                                             "max_airport_slots")
+        self.n_cargo = self._positive_int(max(1, world.max_cargo_per_episode) if max_cargo_slots is None else max_cargo_slots,
+                                          "max_cargo_slots")
         self.horizon = self._positive_int(world.max_cycles, "max_cycles")
         self.time_scale = float(time_scale if time_scale is not None else self.horizon)
         self.cost_scale = float(cost_scale)
@@ -182,14 +184,16 @@ class AirliftGymnasiumEnv(gymnasium.Env):
         continues its random stream (a fresh environment draws a seed from the OS). No options are supported."""
         if options:
             raise ValueError("AirliftGymnasiumEnv.reset supports no options, got {}".format(sorted(options)))
+        self._needs_reset = True
+        self._masks = None
         super().reset(seed=seed)
         self.airlift_env.reset(seed=seed)
         self._assign_airport_slots()
         self._cargo_slot_ids = np.full(self.n_cargo, -1, dtype=np.int64)
         self._cargo_slot = {}
         self._update_cargo_slots()
-        self._needs_reset = False
         observation = self._observe()
+        self._needs_reset = False
         return observation, self._info(rewards={}, invalid=None)
 
     def step(self, action):
@@ -202,6 +206,9 @@ class AirliftGymnasiumEnv(gymnasium.Env):
 
         env = self.airlift_env
         _, rewards, _, _ = env.step(native)
+        # If encoding/overflow checks fail after the simulator advances, callers must reset.
+        self._needs_reset = True
+        self._masks = None
         components = env.reward_components
         reward = -(components["cargo_penalty"] + sum(components["movement_penalty"].values()))
 
@@ -212,6 +219,7 @@ class AirliftGymnasiumEnv(gymnasium.Env):
             self._needs_reset = True
         self._update_cargo_slots()
         observation = self._observe()
+        self._needs_reset = end is not None
         return observation, float(reward), terminated, truncated, self._info(rewards, invalid, end)
 
     def close(self):
@@ -382,7 +390,7 @@ class AirliftGymnasiumEnv(gymnasium.Env):
                 n, in_processing = holder[c.id]
                 obs["cargo_on_plane"][slot, n] = 1
             weight = c.weight / W
-            if weight > self.observation_space["cargo_scalars"].high[slot, 0]:
+            if c.weight > self.cargo_weight_bound:
                 raise AdapterOverflowError("Cargo {} weighs {}, above the bound {} declared from the cargo generator"
                                            .format(c.id, c.weight, self.cargo_weight_bound))
             # Deadlines and pickup times are clipped to the episode horizon: a deadline more than max_cycles away
