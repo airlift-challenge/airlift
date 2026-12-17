@@ -1,0 +1,117 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: tests (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python: ["3.10", "3.11", "3.12", "3.13"]
+        include:
+          - os: windows-latest
+            python: "3.12"
+          - os: macos-latest
+            python: "3.12"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      # noise has no wheels and is compiled from source (needs a C compiler).
+      # Preserve the legacy API; this release's Python upper bound predates 3.11.
+      - name: Install legacy PettingZoo on newer Python
+        if: matrix.python != '3.10'
+        run: python -m pip install --ignore-requires-python "pettingzoo==1.18.1"
+      - name: Install
+        run: python -m pip install -e ".[dev]"
+      - name: Core tests (no display, no Redis)
+        run: python -m pytest airlift/tests -q -rsx
+      - name: Remote evaluation round trip (in-process fakeredis server)
+        run: python -m pytest airlift/tests -q --run-redis -k remote
+      - name: Headless demo
+        run: airlift-demo --headless --require-complete --output demo-result.json
+      - name: Benchmark smoke preset (bounded; fails on any crashed episode)
+        run: airlift-benchmark --config smoke --quiet --output benchmark-smoke.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demo-result-${{ matrix.os }}-py${{ matrix.python }}
+          path: |
+            demo-result.json
+            benchmark-smoke.json
+            benchmark-smoke.md
+
+  oldest-dependencies:
+    name: tests (oldest supported dependencies, Python 3.10)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Install with the original pinned versions
+        run: python -m pip install -c ci/constraints-oldest.txt -e ".[remote]" pytest
+      - run: python -m pip freeze
+      - name: Core tests
+        run: python -m pytest airlift/tests -q -rsx
+      - name: Benchmark smoke preset
+        run: airlift-benchmark --config smoke --quiet --output benchmark-smoke.json
+
+  installed-wheel:
+    name: installed wheel smoke test (no extras)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build sdist and wheel
+        run: |
+          python -m pip install build
+          python -m build
+      - name: Install the wheel into a clean virtual environment
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install --ignore-requires-python "pettingzoo==1.18.1"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install dist/*.whl pytest
+      - name: Smoke test and package tests from outside the source tree
+        working-directory: ${{ runner.temp }}
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" -I "$GITHUB_WORKSPACE/scripts/check_installed.py"
+          "$RUNNER_TEMP/venv/bin/python" -I -m pytest --pyargs airlift.tests -q -rsx
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  redis-integration:
+    name: remote evaluation against Redis
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --ignore-requires-python "pettingzoo==1.18.1"
+      - run: python -m pip install -e ".[dev]"
+      - name: Remote evaluation round trip
+        env:
+          AIRLIFT_TEST_REDIS_URL: redis://127.0.0.1:6379/0
+        run: python -m pytest airlift/tests -q --run-redis -k remote -rs

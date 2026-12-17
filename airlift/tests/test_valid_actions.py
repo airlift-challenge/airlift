@@ -2,6 +2,7 @@ import numpy as np
 from gym.utils import seeding
 from airlift.envs.events.event_interval_generator import NoEventIntervalGen
 from airlift.envs import ActionHelper, ObservationHelper as oh, StaticCargoGenerator, NOAIRPORT_ID, PlaneState
+from airlift.envs.airlift_env import NUM_PRIORITIES
 from airlift.tests.util import generate_environment
 from gym import logger
 
@@ -24,19 +25,22 @@ def test_legal_actions(render):
 
 
 def valid_priority(env, obs):
-    route = 4
-    actions = {'a_0': {'priority': 5, 'cargo_to_load': set(), 'cargo_to_unload': set(), 'destination': route}}
-    action_legal, warnings_list = ActionHelper.are_actions_valid(actions, obs)
-    env.step(actions)
-    assert not action_legal
-
-    # Check the valid priority [0,1]
-    priority = [0, 1]
-    for i in range(len(priority)):
-        actions = {
-            'a_0': {'priority': priority[i], 'cargo_to_load': set(), 'cargo_to_unload': set(), 'destination': route}}
+    # This test used to pass priority 5 with a stale observation and expect it to be invalid. It only
+    # failed validation because valid_destination() had emptied the observation's available_routes
+    # list in place, and every observation was the same object. Priorities 0..NUM_PRIORITIES-1 are valid.
+    obs = env.observe()
+    W = oh.ObservationWarnings
+    for priority in (-1, NUM_PRIORITIES):
+        actions = {'a_0': {'priority': priority, 'cargo_to_load': set(), 'cargo_to_unload': set(),
+                           'destination': NOAIRPORT_ID}}
         action_legal, warnings_list = ActionHelper.are_actions_valid(actions, obs)
-        assert action_legal
+        assert not action_legal and warnings_list['a_0'] == [W.PRIORITY_OUT_OF_BOUNDS]
+
+    for priority in list(range(NUM_PRIORITIES)) + [None]:
+        actions = {'a_0': {'priority': priority, 'cargo_to_load': set(), 'cargo_to_unload': set(),
+                           'destination': NOAIRPORT_ID}}
+        action_legal, warnings_list = ActionHelper.are_actions_valid(actions, obs)
+        assert action_legal, (priority, warnings_list)
 
 
 def valid_destination(env, obs):

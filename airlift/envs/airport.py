@@ -34,6 +34,15 @@ class Airport:
         self.in_drop_off_area = False
         self.in_pick_up_area = False
 
+    def fresh_copy(self) -> "Airport":
+        """A new airport with the same layout and settings and none of the episode state
+        (no cargo, no planes processing or queued)."""
+        airport = Airport(self.position, self.id, processing_time=self.processing_time,
+                          working_capacity=self.allowed_capacity)
+        airport.in_drop_off_area = self.in_drop_off_area
+        airport.in_pick_up_area = self.in_pick_up_area
+        return airport
+
     def add_cargo(self, cargo: Cargo):
         """
         Adds a cargo item to an airport.

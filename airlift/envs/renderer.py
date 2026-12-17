@@ -1,18 +1,26 @@
 import itertools
 import os
 from datetime import datetime
+from pathlib import Path
 from typing import List
 
 import PIL.ImageDraw
 import numpy as np
-import pyglet as pgl
 from PIL import Image
 from PIL.Image import Resampling
 
 from airlift.envs.agents import PlaneState, EnvAgent
 from airlift.envs.route_map import RouteMap
 from airlift.envs.world_map import EmptyArea
-from airlift.utils.definitions import ROOT_DIR
+
+# Icons ship inside the package (airlift/envs/png), so resolve them relative to
+# this module rather than the source checkout.
+ASSET_DIR = Path(__file__).resolve().parent / "png"
+
+
+def asset_path(name: str) -> Path:
+    """Return the path of a bundled image asset, e.g. ``asset_path("plane.png")``."""
+    return ASSET_DIR / name
 
 TRANSPARENT = 0
 OPAQUE = 255
@@ -52,8 +60,11 @@ class FlatRenderer(EnvRenderer):
         self.out = None
         self.fourcc = None
         self.frame_size = None
-        self.window: pgl.window.Window = None  # If window is not open this should be None
+        self.window = None  # pyglet window; None while no window is open
         self.close_requested = False  # user has clicked
+        self._in_window_render = False  # guards render_to_window against re-entry
+        self._pending_size = None  # window size from the last resize event, applied at the next frame
+        self._last_frame = None  # last frame drawn to the window, repainted on on_draw
 
         self.lower_left_coord = None
         self.upper_right_coord = None
@@ -121,38 +132,64 @@ class FlatRenderer(EnvRenderer):
             self.close_requested = False
             return
 
-        self._processEvents()
+        # Window events are only processed here, from the simulation loop. The event
+        # handlers below never render or process events themselves: on Windows, moving,
+        # resizing or clicking the window sends paint/resize messages while events are
+        # being dispatched, and rendering from inside a handler re-entered this method
+        # recursively until the window froze and memory kept growing.
+        if self._in_window_render:
+            return
+        self._in_window_render = True
+        try:
+            self._processEvents()
+            if self.close_requested or not self.is_window_open():
+                return
+            if self._pending_size is not None:
+                self.widthPx, self.heightPx = self._pending_size
+                self._pending_size = None
+                self._initialized = False  # rebuild the background and icons at the new size
+            self._last_frame = self._to_pyglet_image(self.render_to_image())
+            self._draw_last_frame()
+        finally:
+            self._in_window_render = False
 
-        pil_img = self.render_to_image()
+    @staticmethod
+    def _to_pyglet_image(pil_img):
+        import pyglet as pgl
+        return pgl.image.ImageData(pil_img.width, pil_img.height, 'RGBA',
+                                   pil_img.tobytes(), pitch=-pil_img.width * 4)
 
-        # convert our PIL image to pyglet:
-        bytes_image = pil_img.tobytes()
-        pgl_image = pgl.image.ImageData(pil_img.width, pil_img.height,
-                                        'RGBA',
-                                        bytes_image, pitch=-pil_img.width * 4)
-
-        pgl_image.blit(0, 0)
+    def _draw_last_frame(self):
+        if self._last_frame is None or not self.is_window_open():
+            return
+        self.window.switch_to()
+        self.window.clear()
+        self._last_frame.blit(0, 0)
+        self.window.flip()
 
     def _open_window(self):
+        # pyglet is only needed for on-screen rendering; importing it lazily keeps
+        # headless runs and image rendering independent of a display.
+        import pyglet as pgl
+
         # Can't have None or 0 value for WidthPx or HeightPx
         self._update_size_in_pixels()
         self.window = pgl.window.Window(width=self.widthPx, height=self.heightPx, caption="Airlift", resizable=True,
                                         vsync=False)
-        icon = pgl.image.load(ROOT_DIR + "/airlift/envs/png/plane.png")
+        icon = pgl.image.load(str(asset_path("plane.png")))
         self.window.set_icon(icon)
 
         @self.window.event
         def on_draw():
-            self.window.clear()
-            self.render_to_window()
+            # Repaint the last frame only; the next simulation step draws a new one.
+            self._draw_last_frame()
 
         @self.window.event
         def on_resize(width, height):
-            self.widthPx = width
-            self.heightPx = height
-            self._initialize()
-            self.render_to_window()
-            self.window.dispatch_event("on_draw")
+            # Applied at the next frame. A minimised window reports a zero size.
+            if width > 0 and height > 0:
+                self._pending_size = (width, height)
+            # Returning None lets pyglet's default handler update the viewport.
 
         @self.window.event
         def on_close():
@@ -165,6 +202,9 @@ class FlatRenderer(EnvRenderer):
         if self.is_window_open():
             self.window.close()
             self.window = None
+        # A window opened later must not repaint this window's last frame or apply its pending size.
+        self._last_frame = None
+        self._pending_size = None
 
     def set_render_options(self,
                            width_in_pixels=None,
@@ -271,23 +311,23 @@ class FlatRenderer(EnvRenderer):
                 (0, 0)
             )
 
-        self.pil_airplane = Image.open(ROOT_DIR + "/airlift/envs/png/plane.png").resize(
+        self.pil_airplane = Image.open(asset_path("plane.png")).resize(
             self._vector_to_pixel((self.airplane_length, self.airplane_length)))
 
         # Regular box icon
-        self.pil_img_cargo_at_airport = Image.open(ROOT_DIR + "/airlift/envs/png/box.png").resize(
+        self.pil_img_cargo_at_airport = Image.open(asset_path("box.png")).resize(
             self._vector_to_pixel((self.cargo_length, self.cargo_length)))
 
         # Late delivery icon
-        self.pil_img_cargo_at_airport_late = Image.open(ROOT_DIR + "/airlift/envs/png/yellow_late.png").resize(
+        self.pil_img_cargo_at_airport_late = Image.open(asset_path("yellow_late.png")).resize(
             self._vector_to_pixel((self.cargo_length, self.cargo_length)))
 
         # Missed delivery icon
-        self.pil_img_cargo_at_airport_missed = Image.open(ROOT_DIR + "/airlift/envs/png/red_missed.png").resize(
+        self.pil_img_cargo_at_airport_missed = Image.open(asset_path("red_missed.png")).resize(
             self._vector_to_pixel((self.cargo_length, self.cargo_length)))
 
         # Delivered on time icon
-        self.pil_img_cargo_at_airport_delivered = Image.open(ROOT_DIR + "/airlift/envs/png/green_delivered.png").resize(
+        self.pil_img_cargo_at_airport_delivered = Image.open(asset_path("green_delivered.png")).resize(
             self._vector_to_pixel((self.cargo_length, self.cargo_length)))
         self._initialized = True
 
@@ -352,7 +392,8 @@ class FlatRenderer(EnvRenderer):
                      xy[1] + 1 / 2 * length[1])
         bottom_left = (xy[0] - 1 / 2 * length[0],
                        xy[1] - 1 / 2 * length[1])
-        draw.rectangle(top_right + bottom_left, outline=color, width=width)
+        # Pillow requires (x0, y0, x1, y1) with x1 >= x0 and y1 >= y0.
+        draw.rectangle(bottom_left + top_right, outline=color, width=width)
 
     def _place_routes(self, layer):
 
@@ -448,9 +489,10 @@ class FlatRenderer(EnvRenderer):
             The lines below are typical of Pyglet examples.
             Manually resizing the window is still very clunky.
         """
+        import pyglet as pgl
+
         pgl.clock.tick()
         if self.is_window_open():
             self.window.switch_to()
             self.window.dispatch_events()
-            self.window.flip()
         # print(" events done")

@@ -1,4 +1,5 @@
 import math
+import numbers
 import warnings
 from typing import Tuple, Collection, List, Optional
 import numpy as np
@@ -30,10 +31,11 @@ class AirportGenerator:
                  pick_up_border_fraction,
                  pick_up_area_size,
                  min_land_coverage_fraction,
-                 mapgen=PlainMapGenerator()):
+                 mapgen=None):
 
         self.max_airports = max_airports
-        self._mapgen: FlatMapGenerator = mapgen
+        # A fresh map generator per airport generator: map generators carry RNG state.
+        self._mapgen: FlatMapGenerator = mapgen if mapgen is not None else PlainMapGenerator()
         self.processing_time = processing_time
         self.working_capacity = working_capacity
         self.make_drop_off_area = make_drop_off_area
@@ -161,7 +163,7 @@ class GridAirportGenerator(AirportGenerator):
                  pick_up_border_fraction=0.2,
                  pick_up_area_size=(0.25, 0.25),
                  min_land_coverage_fraction=0.7,
-                 mapgen=PlainMapGenerator(), ):
+                 mapgen=None, ):
         super().__init__(rows * columns,
                          processing_time,
                          working_capacity,
@@ -244,7 +246,7 @@ class RandomAirportGenerator(AirportGenerator):
                  pick_up_border_fraction=0.2,
                  pick_up_area_size=(0.25, 0.25),
                  min_land_coverage_fraction=0.7,
-                 mapgen=PlainMapGenerator()):
+                 mapgen=None):
         super().__init__(max_airports,
                          processing_time,
                          working_capacity,
@@ -270,7 +272,7 @@ class RandomAirportGenerator(AirportGenerator):
             self.num_pick_up_airports = 0
 
         self.aspect_ratio = aspect_ratio
-        self.mapgen = mapgen
+        self.mapgen = self._mapgen
 
     def _grid_to_coord(self, map: FlatMap, gridxy: Tuple[int, int]) -> FlatCoordinate:
         x = gridxy[0] * map.width / map.grid_size[0]
@@ -370,7 +372,7 @@ class GridAirportGenerator(AirportGenerator):
                  pick_up_border_fraction=0.2,
                  pick_up_area_size=(0.25, 0.25),
                  min_land_coverage_fraction=0.7,
-                 mapgen=PlainMapGenerator(), ):
+                 mapgen=None, ):
         super().__init__(rows * columns,
                          processing_time,
                          working_capacity,
@@ -426,16 +428,34 @@ class GridAirportGenerator(AirportGenerator):
 
 
 class HardcodedAirportGenerator(AirportGenerator):
+    """Uses a fixed list of airports.
+
+    The given airports are a template: every ``generate()`` returns fresh copies, so cargo, processing and
+    queue state never carry over from one episode (or environment) to the next. Earlier versions returned the
+    template objects themselves, and cargo from previous resets accumulated at the airports.
+
+    Airport IDs may be sparse; ``max_airports`` is the largest ID (or the number of airports, if larger), so
+    that the ``Discrete`` airport spaces cover every ID. ``processing_time`` (reported in ``scenario_info``) is
+    the airports' common processing time, or the largest one if they differ; each airport's own value is the
+    ``processing_time`` node attribute of the route-map graphs.
+    """
+
     def __init__(self,
                  airports: List[Airport],
                  height: float = 1,
                  width: float = 1,
                  drop_off_area=None,
                  pick_up_area=None,
-                 mapgen=PlainMapGenerator()):
-        super().__init__(len(airports),
-                         None,
-                         None,
+                 mapgen=None):
+        ids = [a.id for a in airports]
+        # 0 is NOAIRPORT_ID ("no destination"): an airport with that ID could never be flown to.
+        if len(set(ids)) != len(ids) or any(not isinstance(i, numbers.Integral) or i <= 0 for i in ids):
+            raise ValueError("Airport IDs must be unique positive integers, got {}".format(ids))
+        processing_times = {a.processing_time for a in airports}
+        capacities = {a.allowed_capacity for a in airports}
+        super().__init__(max([len(airports)] + [a.id for a in airports]),
+                         max(processing_times) if processing_times else 0,
+                         max(capacities) if len(capacities) == 1 else None,
                          None,
                          None,
                          None,
@@ -447,15 +467,16 @@ class HardcodedAirportGenerator(AirportGenerator):
         self.height = height
         self.width = width
         self.airports = airports
-        self.drop_off_area = drop_off_area
-        self.pick_up_area = pick_up_area
+        # None used to raise AttributeError in generate(); it means "no zone".
+        self.drop_off_area = drop_off_area if drop_off_area is not None else EmptyArea()
+        self.pick_up_area = pick_up_area if pick_up_area is not None else EmptyArea()
 
     def generate(self) -> Tuple[Collection[Airport], FlatMap, Optional[FlatArea], Optional[FlatArea]]:
         """
         Generates the airport coordinates/locations, the map, as well as the designated drop-off and pickup areas.
 
         :return: A tuple containing,
-            `airports` :  A list of airports
+            `airports` :  A list of airports (fresh copies of the template airports)
             `map` : A generated world map that was created using the map generator
             `dropoff_area` : An area containing the designated cargo dropoff zone
             `pick_up_area` : An area containing the designated cargo pickup zone
@@ -464,11 +485,12 @@ class HardcodedAirportGenerator(AirportGenerator):
 
         map = self._mapgen.generate(self.height, self.width)
 
-        for airport in self.airports:
+        airports = [airport.fresh_copy() for airport in self.airports]
+        for airport in airports:
             if self.drop_off_area.is_in_area(airport.position):
                 airport.in_drop_off_area = True
 
             if self.pick_up_area.is_in_area(airport.position):
                 airport.in_pick_up_area = True
 
-        return self.airports, map, self.drop_off_area, self.pick_up_area
+        return airports, map, self.drop_off_area, self.pick_up_area

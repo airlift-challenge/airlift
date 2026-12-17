@@ -3,15 +3,17 @@ from __future__ import print_function
 
 import os
 import traceback
-from networkx.readwrite import json_graph
 import networkx
 
-import msgpack
-import msgpack_numpy as m
 import pickle
-import redis
 
-import airlift
+try:
+    import msgpack
+    import msgpack_numpy as m
+    import redis
+except ImportError as exc:  # pragma: no cover - depends on installed extras
+    raise ImportError("Remote evaluation needs the 'remote' extra: "
+                      "pip install 'airlift-challenge[remote]'") from exc
 
 from airlift.evaluators import messages
 from airlift.evaluators.local_evaluator import LocalEvaluationService
@@ -38,21 +40,33 @@ TEST_MIN_PERCENTAGE_COMPLETE_MEAN = float(os.getenv("TEST_MIN_PERCENTAGE_COMPLET
 
 SUPPORTED_CLIENT_VERSIONS = \
     [
-        airlift.__version__
+        messages.PROTOCOL_VERSION
     ]
 
 
 def pack_observations(obs):
-    for i, agent_idx in enumerate(obs):
+    """
+    Return a copy of ``obs`` ready to send to a client.
+
+    The first agent's global state carries the route maps as node-link JSON; the
+    other agents' global state is omitted to save space (the client restores it).
+    ``obs`` and the environment state it references are not modified: the
+    environment keeps updating its route-map graphs in place every step.
+    """
+    packed = {}
+    for i, (agent_idx, agent_obs) in enumerate(obs.items()):
+        agent_obs = dict(agent_obs)
         if i == 0:
-            # adjust observation graph to json
-            for graph_item in obs[agent_idx]['globalstate']['route_map'].keys():
-                if isinstance(obs[agent_idx]['globalstate']['route_map'][graph_item], networkx.DiGraph):
-                    obs[agent_idx]['globalstate']['route_map'][graph_item] = \
-                        json_graph.node_link_data(obs[agent_idx]['globalstate']['route_map'][graph_item])
+            globalstate = dict(agent_obs['globalstate'])
+            globalstate['route_map'] = {
+                plane_type: messages.route_map_to_json(graph) if isinstance(graph, networkx.DiGraph) else graph
+                for plane_type, graph in globalstate['route_map'].items()}
+            agent_obs['globalstate'] = globalstate
         else:
             # Remove global state to save space (only keep it for the 1st agent)
-            obs[agent_idx]['globalstate'] = None
+            agent_obs['globalstate'] = None
+        packed[agent_idx] = agent_obs
+    return packed
 
 
 def unpack_actions(actions):
@@ -225,7 +239,7 @@ class RemoteEvaluationService:
         """
         Handles PING command from the client.
         """
-        service_version = airlift.__version__
+        service_version = messages.PROTOCOL_VERSION
         if "version" in command["payload"].keys():
             client_version = command["payload"]["version"]
         else:
@@ -255,7 +269,7 @@ class RemoteEvaluationService:
 
         observation, info, status = self.local_eval.env_create()
         if (observation != False):
-            pack_observations(observation)
+            observation = pack_observations(observation)
 
         #print(" -- [DEBUG] [env_create] return obs = " + str(observation) + "(END)")
         """
@@ -293,7 +307,7 @@ class RemoteEvaluationService:
         action = _payload['action']
 
         _observation, all_rewards, done, info = self.local_eval.env_step(action)
-        pack_observations(_observation)
+        _observation = pack_observations(_observation)
 
         _command_response = {}
         _command_response['type'] = messages.AIRLIFT_RL.ENV_STEP_RESPONSE

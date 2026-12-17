@@ -45,7 +45,7 @@ class CargoGenerator:
         Generates a random weight for a cargo.
         """
         if self.max_weight > 1:
-            return self._np_random.randint(1, self.max_weight)
+            return self._np_random.integers(1, self.max_weight, dtype=int)  # same draw as gym's deprecated randint
         else:
             return 1
 
@@ -85,7 +85,7 @@ class StaticCargoGenerator(CargoGenerator):
         cargo_list = []
         for i in range(self.num_initial_tasks):
             if self.max_stagger_steps != 0:
-                stagger_duration = self._np_random.randint(0, self.max_stagger_steps)
+                stagger_duration = self._np_random.integers(0, self.max_stagger_steps, dtype=int)  # same draw as gym's deprecated randint
             else:
                 stagger_duration = self.max_stagger_steps
             cargo_list.append(self.generate_cargo_order(i, self.routemap.drop_off_airports, self.routemap.pick_up_airports, time_available=stagger_duration))
@@ -207,6 +207,10 @@ class DynamicCargoGenerator(StaticCargoGenerator):
         # If we are up to 90% finished with max_cycles, stop generating more dynamic cargo.
         # Cargo may be generated that is impossible to complete.
         threshold_reached = elapsed_steps > (max_cycles * .9)
+        if threshold_reached:
+            # No more cargo will be generated from now on; will_generate_more_cargo() must say so,
+            # or an episode whose cargo is all delivered or missed idles until max_cycles.
+            self._generation_closed = True
 
         if self.eventgen.generate() and \
                 self.current_cargo_count < self.max_cargo_per_episode and not threshold_reached:
@@ -226,6 +230,12 @@ class DynamicCargoGenerator(StaticCargoGenerator):
 
     def reset(self, routemap):
         super().reset(routemap)
+        self._generation_closed = False
+
+    def will_generate_more_cargo(self):
+        # Versions up to 1.1.0.dev1 ignored the 90% cut-off here, so such episodes always ran to max_cycles
+        # and were reported as truncated.
+        return not getattr(self, "_generation_closed", False) and super().will_generate_more_cargo()
 
     def seed(self, seed=None):
         super().seed(seed)
@@ -316,6 +326,12 @@ class HardcodedCargoGenerator(CargoGenerator):
         self._initialcargoinfo: Collection[CargoInfo] = initialcargoinfo
         self.soft_deadline_multiplier = None
         self.hard_deadline_multiplier = None
+        ids = [c.id for c in initialcargoinfo]
+        if len(set(ids)) != len(ids):
+            raise ValueError("Cargo IDs must be unique, got {}".format(sorted(ids)))
+        # Exclusive upper bound on cargo IDs for the Discrete spaces. IDs may be sparse, so this can
+        # exceed the number of items (which is what the spaces used before, excluding the larger IDs).
+        self.cargo_id_bound = max(ids) + 1 if ids else 0
 
     def generate_initial_orders(self) -> set:
         """

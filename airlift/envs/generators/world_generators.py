@@ -35,15 +35,30 @@ class AirliftWorldGenerator(WorldGenerator):
     Utilizes all the generators (Airport, Route, Cargo, Airplane etc...) to create the environment.
     """
     def __init__(self,
-                 plane_types=[PlaneType(id=0, model='A0', max_range=2.0, speed=0.1, max_weight=5)],
-                 airport_generator=RandomAirportGenerator(3),
-                 route_generator=RouteByDistanceGenerator(),
-                 cargo_generator=StaticCargoGenerator(1),
-                 airplane_generator=AirplaneGenerator(1),
-                 routemap_updater=NoRouteMapUpdater(),
+                 plane_types=None,
+                 airport_generator=None,
+                 route_generator=None,
+                 cargo_generator=None,
+                 airplane_generator=None,
+                 routemap_updater=None,
                  static_airports=False,
                  max_cycles=10 ** 4):
         super().__init__(max_cycles=max_cycles)
+
+        # Defaults are built per instance: generators carry RNG and episode state,
+        # so instances shared between environments would couple their results.
+        if plane_types is None:
+            plane_types = [PlaneType(id=0, model='A0', max_range=2.0, speed=0.1, max_weight=5)]
+        if airport_generator is None:
+            airport_generator = RandomAirportGenerator(3)
+        if route_generator is None:
+            route_generator = RouteByDistanceGenerator()
+        if cargo_generator is None:
+            cargo_generator = StaticCargoGenerator(1)
+        if airplane_generator is None:
+            airplane_generator = AirplaneGenerator(1)
+        if routemap_updater is None:
+            routemap_updater = NoRouteMapUpdater()
 
         self.plane_types = plane_types
         self.airport_generator = airport_generator
@@ -76,7 +91,7 @@ class AirliftWorldGenerator(WorldGenerator):
         for u in self.routemap_updater:
             u.seed(generate_seed(self._np_random))
         self._map = None
-        self.airports = None
+        self._airports = None
 
     def generate(self) -> Tuple[RouteMap, List[EnvAgent], Set[Cargo]]:
         """
@@ -87,11 +102,19 @@ class AirliftWorldGenerator(WorldGenerator):
         :return: `(routemap, airplanes, cargo)` : Returns a Tuple that contains the Routemap, the list of agents and the set of cargo generated.
 
         """
-        # Re-generate map as necessary
-        if not self.static_airports or self.airports is None:
+        # Re-generate map as necessary.
+        # static_airports used to have no effect: the check read self.airports, which was always None.
+        # The kept airports are a template; each episode gets fresh copies so that no cargo or queue
+        # state carries over. seed() discards the template.
+        if not self.static_airports or self._airports is None:
             self._airports, self._map, self._drop_off_area, self._pick_up_area = self.airport_generator.generate()
+            airports = self._airports
+            if self.static_airports:
+                airports = [a.fresh_copy() for a in self._airports]
+        else:
+            airports = [a.fresh_copy() for a in self._airports]
 
-        route_map = RouteMap(self._map, self._airports, self.plane_types, self._drop_off_area, self._pick_up_area)
+        route_map = RouteMap(self._map, airports, self.plane_types, self._drop_off_area, self._pick_up_area)
 
         self.route_generator.generate(route_map)
 

@@ -1,0 +1,249 @@
+{
+  "format": "airlift-benchmark-config",
+  "version": 1,
+  "name": "development",
+  "description": "Policy-development comparison: five scenarios, ten seed pairs, full episodes.",
+  "seed_set": "development",
+  "policies": [
+    "random",
+    "shortest-path",
+    "deadline-aware"
+  ],
+  "max_steps": null,
+  "seeds": [
+    {
+      "env": 1001,
+      "policy": 5001
+    },
+    {
+      "env": 1002,
+      "policy": 5002
+    },
+    {
+      "env": 1003,
+      "policy": 5003
+    },
+    {
+      "env": 1004,
+      "policy": 5004
+    },
+    {
+      "env": 1005,
+      "policy": 5005
+    },
+    {
+      "env": 1006,
+      "policy": 5006
+    },
+    {
+      "env": 1007,
+      "policy": 5007
+    },
+    {
+      "env": 1008,
+      "policy": 5008
+    },
+    {
+      "env": 1009,
+      "policy": 5009
+    },
+    {
+      "env": 1010,
+      "policy": 5010
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "ordinary",
+      "description": "Reference scenario: 12 airports, 4 planes, 16 cargo items released over the first 100 steps, generous deadlines, no route disruptions.",
+      "world": {
+        "max_cycles": 2000,
+        "airports": {
+          "count": 12,
+          "pick_up": 2,
+          "drop_off": 2,
+          "processing_time": 3,
+          "working_capacity": 2,
+          "airports_per_unit_area": 1,
+          "map": "plain"
+        },
+        "plane_types": [
+          {
+            "id": 0,
+            "max_range": 2.0,
+            "speed": 0.1,
+            "max_weight": 5
+          }
+        ],
+        "planes": 4,
+        "routes": {
+          "route_ratio": 2,
+          "disruption": null
+        },
+        "cargo": {
+          "initial": 16,
+          "max_stagger_steps": 100,
+          "max_weight_exclusive": 3,
+          "soft_deadline_multiplier": 8,
+          "hard_deadline_multiplier": 16,
+          "dynamic": null
+        }
+      }
+    },
+    {
+      "name": "tight-deadlines",
+      "description": "As ordinary, but soft/hard deadline multipliers 1.5/3 instead of 8/16.",
+      "world": {
+        "max_cycles": 2000,
+        "airports": {
+          "count": 12,
+          "pick_up": 2,
+          "drop_off": 2,
+          "processing_time": 3,
+          "working_capacity": 2,
+          "airports_per_unit_area": 1,
+          "map": "plain"
+        },
+        "plane_types": [
+          {
+            "id": 0,
+            "max_range": 2.0,
+            "speed": 0.1,
+            "max_weight": 5
+          }
+        ],
+        "planes": 4,
+        "routes": {
+          "route_ratio": 2,
+          "disruption": null
+        },
+        "cargo": {
+          "initial": 16,
+          "max_stagger_steps": 100,
+          "max_weight_exclusive": 3,
+          "soft_deadline_multiplier": 1.5,
+          "hard_deadline_multiplier": 3,
+          "dynamic": null
+        }
+      }
+    },
+    {
+      "name": "congestion",
+      "description": "As ordinary, but processing time 6 instead of 3, one plane processed at a time per airport instead of two, and 8 planes instead of 4.",
+      "world": {
+        "max_cycles": 2000,
+        "airports": {
+          "count": 12,
+          "pick_up": 2,
+          "drop_off": 2,
+          "processing_time": 6,
+          "working_capacity": 1,
+          "airports_per_unit_area": 1,
+          "map": "plain"
+        },
+        "plane_types": [
+          {
+            "id": 0,
+            "max_range": 2.0,
+            "speed": 0.1,
+            "max_weight": 5
+          }
+        ],
+        "planes": 8,
+        "routes": {
+          "route_ratio": 2,
+          "disruption": null
+        },
+        "cargo": {
+          "initial": 16,
+          "max_stagger_steps": 100,
+          "max_weight_exclusive": 3,
+          "soft_deadline_multiplier": 8,
+          "hard_deadline_multiplier": 16,
+          "dynamic": null
+        }
+      }
+    },
+    {
+      "name": "disruptions",
+      "description": "As ordinary, but routes break down: on average 0.3 new disruptions per step, each lasting 11 to 30 steps.",
+      "world": {
+        "max_cycles": 2000,
+        "airports": {
+          "count": 12,
+          "pick_up": 2,
+          "drop_off": 2,
+          "processing_time": 3,
+          "working_capacity": 2,
+          "airports_per_unit_area": 1,
+          "map": "plain"
+        },
+        "plane_types": [
+          {
+            "id": 0,
+            "max_range": 2.0,
+            "speed": 0.1,
+            "max_weight": 5
+          }
+        ],
+        "planes": 4,
+        "routes": {
+          "route_ratio": 2,
+          "disruption": {
+            "rate": 0.3,
+            "min_duration": 10,
+            "max_duration": 30
+          }
+        },
+        "cargo": {
+          "initial": 16,
+          "max_stagger_steps": 100,
+          "max_weight_exclusive": 3,
+          "soft_deadline_multiplier": 8,
+          "hard_deadline_multiplier": 16,
+          "dynamic": null
+        }
+      }
+    },
+    {
+      "name": "dynamic-cargo",
+      "description": "As ordinary, but only 6 cargo items exist at the start; up to 14 more appear during the episode (on average one every 50 steps).",
+      "world": {
+        "max_cycles": 2000,
+        "airports": {
+          "count": 12,
+          "pick_up": 2,
+          "drop_off": 2,
+          "processing_time": 3,
+          "working_capacity": 2,
+          "airports_per_unit_area": 1,
+          "map": "plain"
+        },
+        "plane_types": [
+          {
+            "id": 0,
+            "max_range": 2.0,
+            "speed": 0.1,
+            "max_weight": 5
+          }
+        ],
+        "planes": 4,
+        "routes": {
+          "route_ratio": 2,
+          "disruption": null
+        },
+        "cargo": {
+          "initial": 6,
+          "max_stagger_steps": 100,
+          "max_weight_exclusive": 3,
+          "soft_deadline_multiplier": 8,
+          "hard_deadline_multiplier": 16,
+          "dynamic": {
+            "count": 14,
+            "creation_rate": 0.02
+          }
+        }
+      }
+    }
+  ]
+}

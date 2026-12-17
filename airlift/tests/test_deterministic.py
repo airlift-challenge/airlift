@@ -31,7 +31,7 @@ def test_deterministic_one_at_a_time_shortest(render):
     run_one_at_a_time(gen_env(), gen_env(), ShortestPath(), ShortestPath())
 
 def test_deterministic_parallel_random(render):
-    run_in_parallel(gen_env(), gen_env(), ShortestPath(), ShortestPath())
+    run_in_parallel(gen_env(), gen_env(), RandomAgent(), RandomAgent())
 
 def test_deterministic_parallel_shortest(render):
     run_in_parallel(gen_env(), gen_env(), ShortestPath(), ShortestPath())
@@ -86,6 +86,7 @@ def run_lockstep(env1, env2, solution1, solution2):
     solution2.reset(env2.observe(), seed=35555)
 
     _done = False
+    steps = 0
     while not _done:
         actions1 = solution1.policies(env1.observe(), env1.dones)
         actions2 = solution2.policies(env2.observe(), env2.dones)
@@ -99,7 +100,12 @@ def run_lockstep(env1, env2, solution1, solution2):
         assert obs_equal(obs1, obs2)
         assert infos1 == infos2
 
-        _done = all(dones1) and all(dones2)
+        # dones are dicts keyed by agent; all(dones) would only test the keys.
+        _done = all(dones1.values()) and all(dones2.values())
+        steps += 1
+
+    assert steps == env1.max_cycles or not env1.world_generator.cargo_generator.will_generate_more_cargo()
+    assert steps > 1
 
 
 def run_with_history(env, solution):

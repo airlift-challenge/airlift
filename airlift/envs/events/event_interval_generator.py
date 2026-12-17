@@ -7,7 +7,7 @@ EventInterval = NamedTuple('EventInterval', [('num_broken_steps', int)])
 class EventIntervalGenerator:
     """
     Generates an interval that a route can go offline. This generator can be used for making anything in the environment
-    unavailable from min to max steps inclusive. At the moment it is only being utilized to manage routes becoming unavailable.
+    unavailable from min_duration + 1 to max_duration steps inclusive. At the moment it is only being utilized to manage routes becoming unavailable.
     This generator is based upon the Flatland Train Malfunction generator and uses poisson distribution as defined in the
     EventGenerator class.
     """
@@ -19,6 +19,9 @@ class EventIntervalGenerator:
 
     def seed(self, seed=None):
         self._np_random, seed = seeding.np_random(seed)
+        # Draws cached from the previous generator must not survive re-seeding: up to 1.1.0.dev2 they did,
+        # so reset(seed=s) on a reused environment produced different disruptions from a fresh one.
+        self._randcache = []
 
     def generate(self) -> EventInterval:
         """
@@ -41,7 +44,10 @@ class EventIntervalGenerator:
 
     @property
     def expected_mal_steps(self):
-        return (self.max_duration - self.min_duration) / 2
+        # generate() draws integers(min_duration, max_duration) + 1, i.e. uniformly from
+        # min_duration + 1 .. max_duration inclusive. This returned (max - min) / 2 before,
+        # which is not the mean of that range.
+        return (self.min_duration + 1 + self.max_duration) / 2
 
 
 class NoEventIntervalGen(EventIntervalGenerator):
@@ -54,5 +60,8 @@ class NoEventIntervalGen(EventIntervalGenerator):
     def generate(self):
         return EventInterval(0)
 
+    @property
     def expected_mal_steps(self):
+        # Was a plain method overriding the base-class property, so route-map edges carried a
+        # bound method instead of a number.
         return 0

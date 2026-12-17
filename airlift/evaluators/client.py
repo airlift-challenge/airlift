@@ -4,13 +4,18 @@ import logging
 import os
 import random
 import time
-from networkx.readwrite import json_graph
-import msgpack
-from airlift.evaluators.local_evaluator import Status
-import msgpack_numpy as m
 import pickle
 import numpy as np
-import redis
+
+try:
+    import msgpack
+    import msgpack_numpy as m
+    import redis
+except ImportError as exc:  # pragma: no cover - depends on installed extras
+    raise ImportError("Remote evaluation needs the 'remote' extra: "
+                      "pip install 'airlift-challenge[remote]'") from exc
+
+from airlift.evaluators.local_evaluator import Status
 from airlift.envs.airlift_env import PlaneTypeObservation, ScenarioObservation
 from airlift.envs.airlift_env import CargoObservation
 from airlift.envs.airlift_env import PlaneState
@@ -69,7 +74,7 @@ def unpack_observations(obs):
         if i == 0:
             first_agent_idx = agent_idx
             for item in obs[agent_idx]['globalstate']['route_map']:
-                obs[agent_idx]['globalstate']['route_map'][item] = json_graph.node_link_graph(
+                obs[agent_idx]['globalstate']['route_map'][item] = messages.route_map_from_json(
                     obs[agent_idx]['globalstate']['route_map'][item])
         else:
             obs[agent_idx]['globalstate'] = obs[first_agent_idx]['globalstate']
@@ -239,7 +244,7 @@ class RemoteClient(object):
         _request = {}
         _request['type'] = messages.AIRLIFT_RL.PING
         _request['payload'] = {
-            "version": "1.0"
+            "version": messages.PROTOCOL_VERSION
         }
         _response = self._remote_request(_request)
         if _response['type'] != messages.AIRLIFT_RL.PONG:

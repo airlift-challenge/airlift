@@ -18,10 +18,11 @@ from airlift.utils.seeds import generate_seed
 
 class RouteGenerator:
     def __init__(self,
-                 malfunction_generator,
+                 malfunction_generator=None,
                  route_ratio=None,
                  poisson_lambda=0.0):  # Ratio of edges to nodes (roughly sets degree of the nodes)
-        self.malfunction_generator = malfunction_generator
+        # A fresh generator per route generator: malfunction generators carry RNG state.
+        self.malfunction_generator = malfunction_generator if malfunction_generator is not None else NoEventIntervalGen()
         self.route_ratio: int = route_ratio
         self.poisson_lambda = poisson_lambda
 
@@ -122,7 +123,7 @@ class RouteGenerator:
 
 class RouteByDistanceGenerator(RouteGenerator):
     def __init__(self,
-                 malfunction_generator=NoEventIntervalGen(),
+                 malfunction_generator=None,
                  route_ratio=None, poisson_lambda=0.0,
                  ):
         super().__init__(malfunction_generator, route_ratio, poisson_lambda=poisson_lambda)
@@ -154,7 +155,7 @@ class RouteByDistanceGenerator(RouteGenerator):
 # Plane id 1 is the small short-haul plane
 class LimitedDropoffEntryRouteGenerator(RouteGenerator):
     def __init__(self,
-                 malfunction_generator=NoEventIntervalGen(),
+                 malfunction_generator=None,
                  route_ratio=None,
                  drop_off_fraction_reachable=0,
                  pick_up_fraction_reachable=0,
@@ -212,7 +213,9 @@ class RouteInfo(NamedTuple):
     plane_id: PlaneTypeID = 0
     cost: int = 1
     time: int = 1
-    malfunction_generator: EventIntervalGenerator = NoEventIntervalGen()
+    # None means "no disruptions": each route then gets its own NoEventIntervalGen.
+    # (A shared default instance would be one object for every RouteInfo ever created.)
+    malfunction_generator: EventIntervalGenerator = None
 
 
 class HardcodedRouteGenerator(RouteGenerator):
@@ -231,7 +234,8 @@ class HardcodedRouteGenerator(RouteGenerator):
                                routemap.airports_by_id[r.end],
                                time=r.time,
                                cost=r.cost,
-                               malfunction_generator=r.malfunction_generator,
+                               malfunction_generator=(r.malfunction_generator if r.malfunction_generator is not None
+                                                      else NoEventIntervalGen()),
                                bidirectional=True)
         routemap.set_poisson_params(self.poisson_lambda)
 

@@ -6,8 +6,20 @@ from airlift.envs.airlift_env import ObservationHelper as oh, ActionHelper, NOAI
 from airlift.solutions import Solution
 
 
-# Random agent which chooses only valid actions
 class RandomAgent(Solution):
+    """Random reference policy.
+
+    It uses the legacy sampler (``ActionHelper.sample_valid_actions(..., respect_capacity=False)``), which
+    ignores plane weight limits: sampled loads that do not fit are refused by the environment with a warning.
+    That is deliberate. ``random_score`` in competition metadata, the golden trajectories and published
+    results were all produced with this sampler, and switching to the capacity-aware sampler would change
+    seeded trajectories and therefore those reference numbers.
+
+    In 1.1.0.dev4 the simulator stopped listing delivered and missed cargo in ``cargo_at_current_airport``
+    (this agent used to reload delivered cargo and fly it away). The sampler flips one coin per listed item,
+    so seeded RandomAgent trajectories from that point of an episode differ from 1.1.0.dev3 and earlier, and
+    ``random_score`` values generated with earlier versions are not reproduced (see README, Reproducibility).
+    """
     def __init__(self):
         super().__init__()
 
@@ -16,7 +28,7 @@ class RandomAgent(Solution):
         self._action_helper = ActionHelper(np_random=self._np_random)
 
     def policies(self, obs, dones, infos=None):
-        return self._action_helper.sample_valid_actions(observation=obs)
+        return self._action_helper.sample_valid_actions(observation=obs, respect_capacity=False)
 
 
 class ShortestPath(Solution):
@@ -41,6 +53,9 @@ class ShortestPath(Solution):
         self.view = {}
         self._full_delivery_paths = {}
         self.cargo_delivered = {a: [] for a in self.agents}
+        # Rebuilt from the first observation of each episode: plane types can differ
+        # between environments, so a reused instance must not keep the previous ones.
+        self.plane_types = []
 
     def policies(self, obs, dones, infos=None):
         actions = {}
