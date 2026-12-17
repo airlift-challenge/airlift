@@ -28,6 +28,11 @@ full native API migration is separate from the opt-in Gymnasium adapter below.
 
 ## Installation
 
+Python 3.10 installs with plain pip. On Python 3.11–3.13, first run
+`python -m pip install --ignore-requires-python "pettingzoo==1.18.1"`, then
+run the installation below. That legacy dependency declares Python `<3.11`;
+we retain its API and test it on the newer interpreters using this explicit workaround.
+
 ```console
 $ git clone https://github.com/airlift-challenge/airlift
 $ cd airlift

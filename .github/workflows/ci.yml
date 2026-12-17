@@ -29,6 +29,10 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       # noise has no wheels and is compiled from source (needs a C compiler).
+      # Preserve the legacy API; this release's Python upper bound predates 3.11.
+      - name: Install legacy PettingZoo on newer Python
+        if: matrix.python != '3.10'
+        run: python -m pip install --ignore-requires-python "pettingzoo==1.18.1"
       - name: Install
         run: python -m pip install -e ".[dev]"
       - name: Core tests (no display, no Redis)
@@ -78,6 +82,7 @@ jobs:
       - name: Install the wheel into a clean virtual environment
         run: |
           python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install --ignore-requires-python "pettingzoo==1.18.1"
           "$RUNNER_TEMP/venv/bin/python" -m pip install dist/*.whl pytest
       - name: Smoke test and package tests from outside the source tree
         working-directory: ${{ runner.temp }}
@@ -104,6 +109,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - run: python -m pip install --ignore-requires-python "pettingzoo==1.18.1"
       - run: python -m pip install -e ".[dev]"
       - name: Remote evaluation round trip
         env:

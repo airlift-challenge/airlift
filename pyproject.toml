@@ -29,7 +29,7 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
-# Supported range was exercised locally and is configured in CI; see docs/VALIDATION.md.
+# Newer interpreters need the PettingZoo installation workaround in README.md.
 requires-python = ">=3.10,<3.14"
 dependencies = [
     # The simulator is written against these exact agent-facing APIs.
